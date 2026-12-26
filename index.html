@@ -233,6 +233,18 @@ input[type=color]{width:100%;height:34px;background:none;border:1px solid var(--
 .tpl{background:none;border:2px solid var(--panel-border);border-radius:8px;padding:2px;cursor:pointer;color:var(--muted);font-size:9px;line-height:1.3;}
 .tpl canvas{width:100%;height:auto;display:block;border-radius:4px;}
 .tpl[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);}
+
+/* compact mode */
+header.top{padding:5px 10px;} header.top p{display:none;}
+.app{gap:6px;} @media (max-width:860px){.app{padding:6px;gap:6px;}}
+.card{padding:7px 8px;} .card-head{margin-bottom:4px;}
+.card .hint:not([id]){display:none;}
+.card details{margin:0 0 4px;}
+.file-drop{padding:6px;}
+.opt-row{margin-top:4px;font-size:11px;} .opt-row span{line-height:1.3;}
+.sel-row{margin-top:4px;} .sel-row select{padding:4px 6px;}
+textarea{padding:6px 7px;}
+.btn{padding:7px 12px;} .btn-row{margin-top:5px;}
 </style>
 </head>
 <body data-slide="0">
@@ -336,6 +348,7 @@ input[type=color]{width:100%;height:34px;background:none;border:1px solid var(--
     <div class="card" id="exportCard">
       <div class="card-head"><span class="step">03</span><h2>Export</h2></div>
       <label class="opt-row" style="display:none"><input type="checkbox" id="loopToggle"><span><strong>Seamless loop</strong> — end frame ko start frame ke saath blend karta hai, taaki reel replay par smoothly loop ho (zyada watch-time)</span></label>
+      <div class="sel-row"><span>🎥 Export quality</span><select id="resPreset" aria-label="Export quality"><option value="1080" selected>1080p — best quality</option><option value="720">720p — zyada smooth</option></select></div>
       <div class="sel-row"><span>⏱ Duration limit</span><select id="durPreset" aria-label="Duration limit"><option value="59" selected>59s — sab jagah safe</option><option value="90">90s — Reels</option><option value="180">3 min — long Shorts/Reels</option></select></div>
       <label class="opt-row"><input type="checkbox" id="loudNormToggle" checked><span><strong>Voiceover loudness normalize</strong> (~-14 LUFS) — awaaz dheemi ya clip nahi hogi. Audio dobara attach karne ki zaroorat nahi.</span></label>
       <textarea id="vidCoverText" rows="2" placeholder="Blog post title yahan likhein..."></textarea>
@@ -523,9 +536,9 @@ window.NativeFiles = (function(){
   const CANVAS_W = 720, CANVAS_H = 1280;   // logical layout units (all layout/caption maths stay in these)
   // Output quality: pixels are rendered and recorded at 1080 wide (9:16 -> 1080x1920),
   // i.e. minimum 1080p. Drawing code keeps using the 720-wide logical units; ctx is scaled by RENDER_SCALE.
-  const EXPORT_WIDTH = 1080;
+  let EXPORT_WIDTH = 1080;
   let RENDER_SCALE = 1;   // preview 720p; export ke time 1080p
-  const VIDEO_BITRATE = 12000000;       // 12 Mbps - MediaRecorder's default (~2.5 Mbps) looks blocky at 1080p
+  let VIDEO_BITRATE = 12000000;       // 12 Mbps - MediaRecorder's default (~2.5 Mbps) looks blocky at 1080p
   const AUDIO_BITRATE = 192000;
   // Devanagari-safe font stack: Hindi captions render crisp/bold on Noto Sans Devanagari
   // (the -apple-system/Segoe UI fallback used earlier renders Hindi thin and low-contrast).
@@ -1577,6 +1590,56 @@ window.NativeFiles = (function(){
     return transformersPromise;
   }
 
+  // ---------- AI models background Web Worker mein (screen atke nahi). Fail ho to main thread ----------
+  const WORKER_SRC = `
+    let mod, asr, ctc;
+    self.onmessage = async function(e){
+      const m = e.data;
+      const progress = function(p){ self.postMessage({ id: m.id, progress: p }); };
+      try{
+        if(!mod){ mod = await import(m.url); mod.env.allowLocalModels = false; }
+        let out;
+        if(m.type === 'whisper'){
+          if(!asr) asr = await mod.pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny.en', { progress_callback: progress });
+          out = await asr(m.audio, m.options);
+        } else {
+          if(!ctc) ctc = await mod.AutoModelForCTC.from_pretrained(m.model, { quantized: true, progress_callback: progress });
+          const lg = (await ctc({ input_values: new mod.Tensor('float32', m.audio, [1, m.audio.length]) })).logits;
+          out = { data: lg.data, T: lg.dims[1], V: lg.dims[2] };
+        }
+        self.postMessage({ id: m.id, out: out });
+      }catch(err){ self.postMessage({ id: m.id, error: String(err) }); }
+    };`;
+  let aiWorker = null, aiWorkerBroken = false, aiSeq = 0;
+  const aiJobs = new Map();
+  function askWorker(msg){
+    return new Promise(function(resolve, reject){
+      if(aiWorkerBroken) return reject(new Error('worker unavailable'));
+      if(!aiWorker){
+        aiWorker = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' })), { type: 'module' });
+        aiWorker.onmessage = function(e){
+          const d = e.data, job = aiJobs.get(d.id);
+          if(!job) return;
+          if(d.progress){
+            const p = d.progress;
+            if(p.status === 'progress' && /onnx/i.test(p.file || '')) transcribeStatus.textContent = 'Model download ho raha hai: ' + Math.round(p.progress) + '%';
+            return;
+          }
+          aiJobs.delete(d.id);
+          if(d.error) job.reject(new Error(d.error)); else job.resolve(d.out);
+        };
+        aiWorker.onerror = function(){
+          aiWorkerBroken = true;
+          aiJobs.forEach(function(j){ j.reject(new Error('worker failed')); });
+          aiJobs.clear();
+        };
+      }
+      msg.id = ++aiSeq; msg.url = TRANSFORMERS_URL;
+      aiJobs.set(msg.id, { resolve: resolve, reject: reject });
+      aiWorker.postMessage(msg);
+    });
+  }
+
   function getWhisperPipeline(){
     if(!whisperPipelinePromise){
       whisperPipelinePromise = getTransformers()
@@ -1636,6 +1699,11 @@ window.NativeFiles = (function(){
     const inv = 1 / Math.sqrt(v / n + 1e-7);
     const x = new Float32Array(n);
     for(let i = 0; i < n; i++) x[i] = (raw[i] - mean) * inv;
+    if(!aiWorkerBroken){
+      try{ return await askWorker({ type: 'ctc', model: CTC_MODEL_ID, audio: x }); }
+      catch(e){ console.warn('Worker fallback:', e); aiWorkerBroken = true; }
+    }
+    if(!model) model = await getCtcModel(mod);
     const out = await model({ input_values: new mod.Tensor('float32', x, [1, n]) });
     const lg = out.logits;
     return { data: lg.data, T: lg.dims[1], V: lg.dims[2] };
@@ -1644,9 +1712,8 @@ window.NativeFiles = (function(){
   async function buildCtcEmissions(samples16k){
     transcribeStatus.textContent = 'Exact-sync model load ho raha hai (pehli baar ~95MB)...';
     const mod = await getTransformers();
-    const model = await getCtcModel(mod);
     const vocab = await loadCtcVocab();
-    const em = await computeEmissions(samples16k, function(raw){ return runCtcChunk(mod, model, raw); }, function(c, n){
+    const em = await computeEmissions(samples16k, function(raw){ return runCtcChunk(mod, null, raw); }, function(c, n){
       transcribeStatus.textContent = 'Exact sync: voiceover analyze ho raha hai (' + (c + 1) + '/' + n + ')...';
     });
     if(!em) throw new Error('audio too short for alignment');
@@ -1813,7 +1880,10 @@ window.NativeFiles = (function(){
 
       async function runWhisper(){
         transcribeStatus.textContent = 'Speech model load ho raha hai (pehli baar ~40-70MB, thoda time lagega)...';
-        const transcriber = await getWhisperPipeline();
+        const transcriber = async function(audio, options){
+          try{ return await askWorker({ type: 'whisper', audio: audio, options: options }); }
+          catch(e){ console.warn('Worker fallback:', e); aiWorkerBroken = true; return (await getWhisperPipeline())(audio, options); }
+        };
         transcribeStatus.textContent = 'Transcribe ho raha hai...';
         const output = await transcriber(decoded.data, { return_timestamps: 'word', chunk_length_s: 30, stride_length_s: 5 });
         const chunks = speechChunks((output.chunks || []).filter(function(c){ return c.text && c.text.trim(); }));
@@ -1995,7 +2065,7 @@ window.NativeFiles = (function(){
     const eased = 1 - Math.pow(1 - animP, 3); // ease-out cubic — text "pops" in then settles
     const entryDY = (1 - eased) * 16;
     const entryScale = 0.94 + 0.06 * eased;
-    const entryAlpha = eased;
+    const entryAlpha = 0.7 + 0.3 * eased;   // naya caption turant dikhe
 
     if(activeWordIndex !== lastActiveWordForPop){
       lastActiveWordForPop = activeWordIndex;
@@ -2133,7 +2203,16 @@ window.NativeFiles = (function(){
   }
 
   // ---------- Cinematic vignette + subtle color grade ----------
+  // grade ek hi baar banta hai, har frame par sirf copy hota hai
+  const gradeCanvas = document.createElement('canvas');
+  gradeCanvas.width = CANVAS_W; gradeCanvas.height = CANVAS_H;
+  let gradeReady = false;
   function drawCinematicGrade(){
+    if(!gradeReady){ paintGrade(gradeCanvas.getContext('2d')); gradeReady = true; }
+    ctx.drawImage(gradeCanvas, 0, 0, CANVAS_W, CANVAS_H);
+  }
+
+  function paintGrade(ctx){
     const grad = ctx.createRadialGradient(CANVAS_W/2, CANVAS_H*0.42, CANVAS_H*0.25, CANVAS_W/2, CANVAS_H*0.5, CANVAS_H*0.78);
     grad.addColorStop(0, 'rgba(0,0,0,0)');
     grad.addColorStop(1, 'rgba(0,0,0,0.38)');
@@ -2141,7 +2220,6 @@ window.NativeFiles = (function(){
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
     ctx.save();
-    ctx.globalCompositeOperation = 'overlay';
     ctx.globalAlpha = 0.10;
     const wash = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
     wash.addColorStop(0, '#2a3a52');
@@ -2182,7 +2260,7 @@ window.NativeFiles = (function(){
     } else if(type === 'whipBlur'){
       const dir = (lastTransitionIdx % 2 === 0) ? -1 : 1;
       const blurPx = Math.round(16 * Math.sin(Math.min(1,p) * Math.PI));
-      ctx.filter = blurPx > 0 ? ('blur(' + blurPx + 'px)') : 'none';
+      /* blur hata diya: phone par bahut bhaari tha */
       ctx.globalAlpha = Math.max(0, 1 - p*1.05);
       const dx = dir * CANVAS_W * 0.55 * p;
       ctx.drawImage(transitionSnapshot, dx, 0, CANVAS_W, CANVAS_H);
@@ -2405,6 +2483,8 @@ window.NativeFiles = (function(){
     const audioOk = ensureAudioGraph();
     if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
 
+    EXPORT_WIDTH = Number(document.getElementById('resPreset').value) || 1080;
+    VIDEO_BITRATE = EXPORT_WIDTH === 720 ? 7000000 : 12000000;
     RENDER_SCALE = EXPORT_WIDTH / 720; applyCanvasResolution();
     const canvasStream = canvas.captureStream(30);
     let combinedStream = canvasStream;
@@ -2431,9 +2511,10 @@ window.NativeFiles = (function(){
     activateClip(0, function(){
       const cover = makeVideoCover();
       exportCover = cover;
-      if(narrationAudio.src){ narrationAudio.currentTime = 0; narrationAudio.play().catch(function(){}); }
       video.play().catch(function(){});
-      mediaRecorder.start();
+      if(narrationAudio.src) narrationAudio.currentTime = 0;
+      mediaRecorder.start();   // pehle recording, phir voiceover: shuruaat na kate
+      if(narrationAudio.src) narrationAudio.play().catch(function(){});
       exportLoop();
     });
   }
@@ -2450,7 +2531,7 @@ window.NativeFiles = (function(){
     drawWatermark();
   }
 
-  const COVER_SECONDS = 0.5;
+  const COVER_SECONDS = 0.1;   // chhota cover, taaki pehle words ke captions na chhupein
   function makeVideoCover(){
     if(!document.getElementById('coverInVideo').checked || !window.CoverForVideo) return null;
     try{
@@ -2783,7 +2864,7 @@ window.NativeFiles = (function(){
     if(!words.length) return [];
     const plan = buildScreenPlan(words);
     const shift = (syncOffsetMs / 1000) - HIGHLIGHT_LEAD;
-    const lead = document.getElementById('coverInVideo').checked ? COVER_SECONDS : 0;
+    const lead = 0;   // cover video ke upar overlay hota hai, audio aage nahi khiskta
     const cues = [];
     if(plan.timed && plan.times){
       plan.screens.forEach(function(sc){
