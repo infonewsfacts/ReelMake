@@ -6,7 +6,7 @@
 <title>Reels Maker</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;700;900&family=Poppins:wght@700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;700;900&family=Poppins:wght@700;800&family=Montserrat:wght@800&display=swap" rel="stylesheet">
 <style>
   :root{
     --bg:#101116;
@@ -331,6 +331,7 @@ textarea{padding:6px 7px;}
       </label>
       <label class="opt-row"><input type="checkbox" id="exactSyncToggle" checked><span><strong>Exact word sync</strong> — har word audio se word-to-word align (extra ~95MB model, sirf pehli baar)</span></label>
       <label class="opt-row"><input type="checkbox" id="useScriptToggle"><span>Meri likhi script use karo — caption box ka text hi transcript hai, Whisper skip (audio attach karne se pehle text paste karein)</span></label>
+      <div class="sel-row"><span>Highlight box ka colour</span><input type="color" id="capHiColor" value="#0068FF"></div>
       <label class="opt-row"><input type="checkbox" id="wordPopToggle" checked><span><strong>Word-pop animation</strong> — highlight hote hi word thoda bounce/punch karta hai, caption zyada energetic lagti hai</span></label>
       <div class="status-line" id="transcribeStatus" style="display:none;"></div>
       <div class="field-row" id="syncRow" style="display:none;align-items:center;">
@@ -542,13 +543,14 @@ window.NativeFiles = (function(){
   const AUDIO_BITRATE = 192000;
   // Devanagari-safe font stack: Hindi captions render crisp/bold on Noto Sans Devanagari
   // (the -apple-system/Segoe UI fallback used earlier renders Hindi thin and low-contrast).
-  const CANVAS_FONT_STACK = '"Noto Sans Devanagari","Poppins",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+  const CANVAS_FONT_STACK = '"Montserrat","Noto Sans Devanagari","Poppins",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
   let fontsReady = false;
   if(document.fonts && document.fonts.ready){
     Promise.all([
       document.fonts.load('900 80px "Noto Sans Devanagari"'),
       document.fonts.load('700 80px "Noto Sans Devanagari"'),
-      document.fonts.load('800 32px "Poppins"')
+      document.fonts.load('800 32px "Poppins"'),
+      document.fonts.load('800 80px "Montserrat"')
     ]).catch(function(){}).finally(function(){
       fontsReady = true;
       layoutCache = null;
@@ -558,7 +560,7 @@ window.NativeFiles = (function(){
     fontsReady = true;
   }
   const MAX_TOTAL_SECONDS = 59;
-  const HIGHLIGHT_COLOR = '#3EE8AE';
+  let HIGHLIGHT_COLOR = '#0068FF';
   const MAX_WORDS_PER_CHUNK = 6;   // 9:16 Shorts/Reels: chhoti screens jaldi padhi jaati hain
   const LOOP_SEAM_SEC = 0.6;   // crossfade when a short background video restarts
   const TRANSITION_SEC = 0.4;
@@ -2015,14 +2017,14 @@ window.NativeFiles = (function(){
     const plan = buildScreenPlan(words);
     const rawChunks = plan.screens.map(function(sc){
       const arr = [];
-      for(let k = sc.first; k <= sc.last; k++) arr.push({ text: words[k], index: k });
+      for(let k = sc.first; k <= sc.last; k++) arr.push({ text: words[k].replace(/^([^\p{L}\p{N}]*)(\p{Ll})/u, function(m,a,b){ return a + b.toUpperCase(); }), index: k });
       return arr;
     });
     let fontSize = startFont;
     let chunkLines, lineHeight, maxLines;
 
     while(fontSize >= 32){
-      ctx.font = '900 ' + fontSize + 'px ' + CANVAS_FONT_STACK;
+      ctx.font = '800 ' + fontSize + 'px ' + CANVAS_FONT_STACK;
       lineHeight = fontSize * 1.3;
       chunkLines = rawChunks.map(c => buildWordLayout(ctx, c, maxWidth));
       maxLines = chunkLines.reduce((m, lines) => Math.max(m, lines.length), 0);
@@ -2049,6 +2051,7 @@ window.NativeFiles = (function(){
   let lastActiveWordForPop = -1;
   let activeWordPopStartT = 0;
   const wordPopToggle = document.getElementById('wordPopToggle');
+  document.getElementById('capHiColor').addEventListener('input', function(){ HIGHLIGHT_COLOR = this.value; if(!isRecording) drawStaticFrame(); });
 
   function drawCaptionBox(activeWordIndex){
     const { fontSize, lineHeight, boxTop, boxHeight, chunks, wordCount, plan, padL, maxWidth } = getLayout();
@@ -2089,7 +2092,7 @@ window.NativeFiles = (function(){
     const totalHeight = lines.length * lineHeight;
     const yStart = boxTop + (boxHeight - totalHeight)/2 + lineHeight*0.78;
 
-    ctx.font = '900 ' + fontSize + 'px ' + CANVAS_FONT_STACK;
+    ctx.font = '800 ' + fontSize + 'px ' + CANVAS_FONT_STACK;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.lineJoin = 'round';
@@ -2113,53 +2116,44 @@ window.NativeFiles = (function(){
       ctx.fill();
     }
 
-    // Pass 1: black outline + soft shadow (normal words) aur highlight pill
-    const strokeW = Math.max(4, fontSize * 0.16);
+    // Pass 1: blue rounded box behind the spoken word
     let y = yStart;
     lines.forEach(lineWords => {
       const offX = lineOffsetX(lineWords);
       lineWords.forEach(w => {
-        const px = offX + w.x;
-        if(w.index === activeWordIndex){
-          const padX = 6, padTop = fontSize*0.80, padBottom = fontSize*0.24;
-          const wcx = px + w.width/2, wcy = y - fontSize*0.32;
-          ctx.save();
-          ctx.translate(wcx, wcy);
-          ctx.scale(wordPopScale, wordPopScale);
-          ctx.translate(-wcx, -wcy);
-          ctx.fillStyle = HIGHLIGHT_COLOR;
-          pill(px - padX, y - padTop, w.width + padX*2, padTop + padBottom, fontSize*0.14);
-          ctx.restore();
-        } else {
-          ctx.save();
-          ctx.lineWidth = strokeW;
-          ctx.strokeStyle = '#000000';
-          ctx.strokeText(w.text, px, y);
-          ctx.restore();
-        }
+        if(w.index !== activeWordIndex) return;
+        const px = offX + w.x, padX = fontSize*0.14;
+        const wcx = px + w.width/2, wcy = y - fontSize*0.36;
+        ctx.save();
+        ctx.translate(wcx, wcy);
+        ctx.scale(wordPopScale, wordPopScale);
+        ctx.translate(-wcx, -wcy);
+        ctx.fillStyle = HIGHLIGHT_COLOR;
+        pill(px - padX, y - fontSize*0.94, w.width + padX*2, fontSize*1.22, fontSize*0.24);
+        ctx.restore();
       });
       y += lineHeight;
     });
 
-    // Pass 2: text fill (highlight word = dark text on mint pill, baaki white)
+    // Pass 2: white text with a soft shadow
     y = yStart;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = fontSize * 0.14;
+    ctx.shadowOffsetY = fontSize * 0.04;
     lines.forEach(lineWords => {
       const offX = lineOffsetX(lineWords);
       lineWords.forEach(w => {
         const px = offX + w.x;
+        ctx.save();
         if(w.index === activeWordIndex){
-          const wcx = px + w.width/2, wcy = y - fontSize*0.32;
-          ctx.save();
+          const wcx = px + w.width/2, wcy = y - fontSize*0.36;
           ctx.translate(wcx, wcy);
           ctx.scale(wordPopScale, wordPopScale);
           ctx.translate(-wcx, -wcy);
-          ctx.fillStyle = '#0A0A0A';
-          ctx.fillText(w.text, px, y);
-          ctx.restore();
-        } else {
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fillText(w.text, px, y);
         }
+        ctx.fillText(w.text, px, y);
+        ctx.restore();
       });
       y += lineHeight;
     });
@@ -3147,19 +3141,20 @@ window.NativeFiles = (function(){
 
   // ---------- 5 professional templates: the user only types the title ----------
   var TPLS=[
+    {id:'blue',   name:'Blue Box', tc:'#FFFFFF', hc:'#0068FF', caps:false, font:'"Montserrat",'+STACK, size:136, maxLines:5, w:900,  h:800, lh:1.34},
     {id:'viral',  name:'Viral',    tc:'#FFFFFF', hc:'#FFD60A', caps:true,  font:STACK, size:150, maxLines:5, w:920,  h:820, lh:1.22},
     {id:'bars',   name:'Strips',   tc:'#14141A', hc:'#E5383B', caps:true,  font:STACK, size:108, maxLines:5, w:860,  h:800, lh:1.42},
     {id:'neon',   name:'Neon',     tc:'#FFFFFF', hc:'#3EE8AE', caps:true,  font:STACK, size:132, maxLines:5, w:880,  h:820, lh:1.25},
     {id:'card',   name:'Card',     tc:'#17171F', hc:'#D6336C', caps:false, font:STACK, size:100, maxLines:6, w:800,  h:700, lh:1.32},
     {id:'poster', name:'Poster',   tc:'#14141A', hc:'#C1121F', caps:true,  font:STACK, size:124, maxLines:5, w:920,  h:660, lh:1.26}
   ];
-  var tpl='viral';
+  var tpl='blue';
   function tplById(id){ return TPLS.filter(function(t){ return t.id===id; })[0]||TPLS[0]; }
   var STOP=/^(the|a|an|and|or|but|of|to|in|on|for|is|are|was|be|your|you|my|his|her|their|with|that|this|it|at|as|from|how|why|what|when|will|can|do|does|not|ka|ki|ke|hai|hain|और|या|का|की|के|को|से|में|पर|है|हैं|था|थे|थी|तो|भी|ही|यह|वह|ये|वो|कि|जो|एक|आप|आपका|आपकी|आपके|क्या|क्यों|कैसे|कब|नहीं|लिए|करें|होता|होती|होते|करता|करती|करते)$/i;
   function bare(w){ return w.replace(/[^\p{L}\p{M}\p{N}]/gu,''); }
 
   // "a *b c* d" -> words per line. Without any *, one or two key words are highlighted automatically.
-  function parse(text){
+  function parse(text,one){
     var n=0, manual=text.indexOf('*')>-1, all=[];
     var lines=text.split('\n').map(function(line){
       var ws=[]; line.split('*').forEach(function(part,i){
@@ -3172,9 +3167,9 @@ window.NativeFiles = (function(){
     if(!manual){
       all.filter(function(w){ var b=bare(w.t); return b.length>2 && !STOP.test(b); })
         .sort(function(a,b){ return (/\d/.test(b.t)-/\d/.test(a.t)) || (bare(b.t).length-bare(a.t).length); })
-        .slice(0, all.length>6?2:1).forEach(function(w){ w.hi=true; });
+        .slice(0, !one&&all.length>6?2:1).forEach(function(w){ w.hi=true; });
     }
-    all.forEach(function(w){ var o=ov[w.id]; if(o&&o.t===w.t){ w.hi=o.hi; w.col=o.col; } });
+    all.forEach(function(w){ var o=ov[w.id]; if(o&&o.t.toLowerCase()===w.t.toLowerCase()){ w.hi=o.hi; w.col=o.col; } });
     return lines;
   }
   function wrap(lines,maxW,caps){
@@ -3221,18 +3216,21 @@ window.NativeFiles = (function(){
     } else {
       var g=cx.createLinearGradient(0,0,W,H); g.addColorStop(0,'#3A2D4F'); g.addColorStop(1,'#101116'); cx.fillStyle=g; cx.fillRect(0,0,W,H);
     }
+    if(id==='blue') shade([[0,.05],[.4,.2],[.7,.45],[1,.35]]);
     if(id==='viral') shade([[0,.8],[.45,.45],[.7,0],[1,.45]]);
     if(id==='bars')  shade([[0,.2],[.5,.25],[1,.35]]);
     if(id==='neon')  shade([[0,.72],[.5,.62],[1,.78]]);
     if(id==='card')  shade([[0,.1],[1,.45]]);
     if(id==='poster') shade([[0,.15],[1,.15]]);
 
-    var src=parse(titleText); if(!src.length) return;
+    var src=parse(titleText,id==='blue');
+    if(id==='blue') src.forEach(function(l){ l.forEach(function(w){ w.t=w.t.replace(/^([^\p{L}\p{N}]*)(\p{Ll})/u,function(m,a,b){ return a+b.toUpperCase(); }); }); }); if(!src.length) return;
     var f=fit(src,T,caps,c.size.value/112), size=f.size, lines=f.lines, lh=size*T.lh, block=lines.length*lh;
     var sub=c.sub.value.trim(), subH=sub?110:0;
     // everything stays inside the 3:4 profile-grid area (y 240..1680)
     var shift=(c.top.value-12)*H/100, y;
-    if(id==='viral') y=300+shift;
+    if(id==='blue') y=(H-block-subH)*.62+shift;
+    else if(id==='viral') y=300+shift;
     else if(id==='card') y=1560-block-subH+shift;
     else if(id==='poster') y=1590-block-subH+shift;
     else y=(H-block-subH)/2+shift;
@@ -3255,8 +3253,15 @@ window.NativeFiles = (function(){
         var hot=L.ws.some(function(w){ return w.hi; });
         cx.fillStyle=hot?hc:'#FFFFFF'; rr(x-30,top+size*.06,L.w+60,lh-size*.12,14); cx.fill();
       }
+      if(id==='blue'){
+        var bx=x, start=null, end=0, fill=hc, pad=size*.13;
+        var box=function(){ if(start===null) return; cx.fillStyle=fill; rr(start-pad,top+lh*.03,end-start+pad*2,lh*.94,size*.24); cx.fill(); start=null; };
+        L.ws.forEach(function(w){ if(w.hi){ if(start===null){ start=bx; fill=w.col||hc; } end=bx+w.w; } else box(); bx+=w.w+L.sp; });
+        box();
+      }
       L.ws.forEach(function(w){
         var col=w.hi?(w.col||hc):tc;
+        if(id==='blue'){ col=tc; cx.shadowColor='rgba(0,0,0,.45)'; cx.shadowBlur=size*.14; cx.shadowOffsetY=size*.04; }
         if(id==='bars') col=L.ws.some(function(v){ return v.hi; })?'#FFFFFF':tc;
         cx.save();
         if(id==='viral'){
@@ -3273,7 +3278,7 @@ window.NativeFiles = (function(){
       while(cx.measureText(sub).width>780 && fs>20){ fs-=2; cx.font='700 '+fs+'px '+STACK; }
       var pw=cx.measureText(sub).width+68, px=align==='center'?(W-pw)/2:76, py=y+block+28;
       cx.fillStyle=id==='bars'?'#14141A':hc; rr(px,py,pw,76,38); cx.fill();
-      cx.fillStyle=(id==='card'||id==='bars'||id==='poster')?'#FFFFFF':'#14120A'; cx.fillText(sub,px+34,py+40);
+      cx.fillStyle=(id==='blue'||id==='card'||id==='bars'||id==='poster')?'#FFFFFF':'#14120A'; cx.fillText(sub,px+34,py+40);
     }
   }
   function draw(){
@@ -3306,7 +3311,7 @@ window.NativeFiles = (function(){
       b.addEventListener('click',function(){ setTpl(T.id); draw(); unset(); scheduleCvDraftSave(); });
     });
   });
-  setTpl('viral');
+  setTpl('blue');
   function tapAt(cx0,cy0){
     var r=cv.getBoundingClientRect(), x=(cx0-r.left)/r.width*W, y=(cy0-r.top)/r.height*H;
     for(var i=0;i<hits.length;i++){ var h=hits[i];
@@ -3379,7 +3384,7 @@ window.NativeFiles = (function(){
   }
 
   // ---------- Draft auto-save (title/colours/style/settings only, via localStorage) ----------
-  var CV_DRAFT_KEY = 'coverMakerDraft_v1';
+  var CV_DRAFT_KEY = 'coverMakerDraft_v2';
   var cvDraftStatusEl = $('cvDraftStatus');
   var cvClearDraftBtn = $('cvClearDraftBtn');
   var cvDraftTimer = null;
@@ -3397,7 +3402,8 @@ window.NativeFiles = (function(){
   function scheduleCvDraftSave(){ clearTimeout(cvDraftTimer); cvDraftTimer = setTimeout(writeCvDraft, 500); }
   function restoreCvDraft(){
     var d = null;
-    try{ var raw = localStorage.getItem(CV_DRAFT_KEY); d = raw ? JSON.parse(raw) : null; }catch(e){ return; }
+    try{ var raw = localStorage.getItem(CV_DRAFT_KEY); d = raw ? JSON.parse(raw) : null;
+      if(!d){ d = JSON.parse(localStorage.getItem('coverMakerDraft_v1') || 'null'); if(d) delete d.tpl; } }catch(e){ return; }
     if(!d) return;
     if(d.tpl) setTpl(d.tpl);
     if(d.title) c.title.value = d.title;
@@ -3411,7 +3417,7 @@ window.NativeFiles = (function(){
   }
   if(cvClearDraftBtn){
     cvClearDraftBtn.addEventListener('click', function(){
-      try{ localStorage.removeItem(CV_DRAFT_KEY); }catch(e){}
+      try{ localStorage.removeItem(CV_DRAFT_KEY); localStorage.removeItem('coverMakerDraft_v1'); }catch(e){}
       c.title.value=''; c.sub.value='';
       draw();
       if(cvDraftStatusEl) cvDraftStatusEl.textContent = 'Draft clear ho gaya.';
@@ -3426,7 +3432,7 @@ window.NativeFiles = (function(){
 
   draw();
   if(document.fonts&&document.fonts.load){
-    Promise.all([document.fonts.load('800 60px "Poppins"'),document.fonts.load('900 60px "Noto Sans Devanagari"','अ')]).catch(function(){}).then(draw);
+    Promise.all([document.fonts.load('800 60px "Montserrat"'),document.fonts.load('800 60px "Poppins"'),document.fonts.load('900 60px "Noto Sans Devanagari"','अ')]).catch(function(){}).then(draw);
   }
   // ---------- Pick the cover frame from the background video ----------
   var pv = document.createElement('video'), frame = null, pvUrl = '';
