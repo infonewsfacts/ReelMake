@@ -271,7 +271,7 @@ textarea{padding:6px 7px;}
       <canvas id="stageCanvas" width="1080" height="1920"></canvas>
       <div class="frame-empty" id="frameEmpty">
         <div class="icon">▭</div>
-        <div>Preview (9:16)</div>
+        <div>Video add karne ke baad<br>preview yahan dikhega (9:16)</div>
       </div>
       <div class="safe-zone-overlay reels" id="safeZoneOverlay">
         <div class="sz-box sz-top"></div>
@@ -293,14 +293,31 @@ textarea{padding:6px 7px;}
   <div class="panel">
 
     <div class="card">
-      <div class="card-head"><span class="step">01</span><h2>Moving background</h2></div>
-      <p class="hint" id="bgInfo" role="status"></p>
-      <div class="btn-row"><button type="button" class="mini-btn" id="bgShuffle">🔀 Shuffle</button><button type="button" class="mini-btn" id="bgFavBtn">☆ Favourite</button></div>
-      <div class="sel-row"><span>Theme</span><select id="bgTheme"><option value="all">Sabhi themes</option><option value="0">Soft Creative</option><option value="1">Deep Focused</option><option value="2">Fresh &amp; Calm</option><option value="3">Minimal Elegant</option><option value="fav">Sirf favourites</option></select></div>
-      <div class="sel-row"><span>Motion speed</span><input type="range" id="bgSpeed" min="0.3" max="0.6" step="0.05" value="0.45"></div>
-      <input type="checkbox" id="cinematicGradeToggle" hidden><input type="checkbox" id="fxShake" hidden>
+      <div class="card-head"><span class="step">01</span><h2>Background videos</h2></div>
+      <p class="hint">1 ya zyada videos lagayein, isi kram mein chalengi. Lambe voiceover ke liye 3-4 videos behtar hain.</p>
+      <label class="file-drop" for="mediaInput" id="bgDrop" style="display:block;">
+        <span id="dropLabel" role="status">⬆ Downloaded video upload karein</span>
+        <input type="file" multiple id="mediaInput" accept="video/*,.mp4,.m4v,.mov,.mkv,.webm,.avi,.3gp,.wmv,.flv,.mpg,.mpeg,.ts">
+      </label>
+      <label class="field-label">99 nature background videos</label>
+      <div class="btn-row" id="natureCats" style="flex-wrap:wrap;"></div>
+      <p class="hint" id="bgMatch" style="margin:8px 0 0;"></p>
+      <div id="bgIdeas"></div>
+      <div class="btn-row"><button type="button" class="mini-btn" id="moreIdeasBtn">🔄 Naye options dikhao</button></div>
+      <details style="margin:8px 0 0;">
+        <summary>Optional: app ke andar search (Pixabay API key)</summary>
+        <div class="st-key"><input class="cv-in" type="password" id="pixabayKey" placeholder="Pixabay API key" autocomplete="off"><a class="mini-btn" href="https://pixabay.com/api/docs/" target="_blank" rel="noopener" style="text-decoration:none;white-space:nowrap;">Free key lein</a></div>
+      </details>
+      <div class="status-line" id="stStatus"></div>
+      <p class="hint" style="margin:6px 0 8px;"><a href="https://pixabay.com" target="_blank" rel="noopener">Videos provided by Pixabay</a></p>
+
+      <ul class="clip-list" id="clipList"></ul>
+      <div class="total-line" id="totalLine" style="display:none;"></div>
+      <div class="warn" id="lengthWarn" style="display:none;"></div>
+
+      <label class="opt-row"><input type="checkbox" id="cinematicGradeToggle" checked><span><strong>Cinematic vignette + color grade</strong> — depth aur mood ke liye</span></label>
       <label class="opt-row"><input type="checkbox" id="progressBarToggle" checked><span><strong>Top progress bar</strong> — Reels/Shorts jaisa thin watch-bar upar, jo completion-rate badhata hai (video ke andar hi baked hota hai)</span></label>
-      
+      <label class="opt-row"><input type="checkbox" id="fxShake" checked><span><strong>Handheld camera feel</strong> — halka natural hilna, jaise phone se asli shoot kiya ho</span></label>
     </div>
 
     <div class="card">
@@ -553,7 +570,7 @@ window.NativeFiles = (function(){
   function easeInOutCubic(t){ return t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2, 3)/2; }
 
   const canvas = document.getElementById('stageCanvas');
-  let ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d');
   const frameEmpty = document.getElementById('frameEmpty');
   // ---------- Reels/Shorts safe-zone guide (pure DOM overlay, never touches the canvas) ----------
   const safeZoneToggle = document.getElementById('safeZoneToggle');
@@ -605,7 +622,7 @@ window.NativeFiles = (function(){
     effectiveMaxSeconds = (narrationAudio.src && narrationDuration > 0)
       ? (AUDIO_LEAD_PAD + narrationDuration + AUDIO_TAIL_PAD)
       : maxTotalSeconds;
-    refreshTimeline();
+    if(rawClipsCache) finalizeClips(rawClipsCache);
     layoutCache = null;
     drawStaticFrame();
     scheduleDraftSave();
@@ -727,7 +744,7 @@ window.NativeFiles = (function(){
     if(narrationAudio.src && narrationDuration > 0) return narrationAudio.ended ? clips[currentClipIdx].usedDuration : Math.max(0, Math.min(narrationAudio.currentTime - globalElapsedBase, clips[currentClipIdx].usedDuration));
     const c = clips[currentClipIdx];
     if(!c) return 0;
-    return Math.min((performance.now() - bgStart)/1000, c.usedDuration);
+    return Math.min((c.loopBase || 0) + video.currentTime, c.usedDuration);
   }
 
   const seamCanvas = document.createElement('canvas');
@@ -835,6 +852,20 @@ function removeClip(url){
     finalizeClips(rawClipsCache);
   }
 
+  mediaInput.addEventListener('change', async function(e){
+    const files = Array.from(e.target.files || []).filter(function(x){ return x.type.indexOf('image/') !== 0; });
+  e.target.value = '';
+  if(!files.length || isRecording) return;
+    mediaInput.disabled = true;
+    dropLabel.textContent = '⏳ Upload ho rahi hai...';
+    try{
+      for(const f of files) insertClip(await makeRawClip(f, f.name, function(msg){ dropLabel.textContent = msg; }));
+    }catch(err){
+      updateTick();
+      dropLabel.textContent = '❌ ' + err.message + ' (tap karke dobara chunein)';
+    }finally{ mediaInput.disabled = false; }
+  });
+
   function finalizeClips(rawClips){
     clips = buildTimeline(rawClips);
     displayClips = clips.concat((rawClips || []).filter(function(r){ return !clips.some(function(c){ return c.url === r.url; }); }));
@@ -930,7 +961,23 @@ function updateTick(){
   }
 
   function activateClip(idx, onReady){
-    setTimeout(function(){ bgStart = performance.now(); onReady(); }, 0);
+    const c = clips[idx];
+    video.pause();
+    video.muted = !!narrationAudio.src;
+    c.loopBase = 0;
+    seamStart = -1e9;
+    video.onended = null;   // repeat nahi: aakhri frame par ruko
+    const settle = withLoadWatchdog(video, function(){
+      video.removeEventListener('loadeddata', handler);
+      video.currentTime = 0;
+      video.playbackRate = c.playbackRate || 1;
+      const p = video.play();
+      if(p && p.then) p.then(onReady).catch(onReady); else onReady();
+    });
+    const handler = function(){ settle(); };
+    video.addEventListener('loadeddata', handler);
+    video.src = c.url;
+    video.load();
   }
 
   const TRANSITION_TYPES = ['crossfade','punchZoom','slideLeft','slideRight','whipBlur'];
@@ -1890,7 +1937,7 @@ function updateTick(){
       narrationAudio.src = URL.createObjectURL(bufferToWav(paddedBuffer));
       audioGraphReady = false; // rebuild the export audio graph against the (now padded) narration track
 
-      refreshTimeline();
+      if(rawClipsCache) finalizeClips(rawClipsCache);
 
       audioDropLabel.textContent = file.name + ' attached';
       const plan = getLayout().plan;
@@ -1931,9 +1978,9 @@ function updateTick(){
     if(transcribing){
       statusLine.textContent = 'Audio transcribe ho raha hai, thoda ruko...';
     } else if(!hasClips && !textReady){
-      statusLine.textContent = 'Export ke liye caption text chahiye.';
+      statusLine.textContent = 'Media aur text dono chahiye export ke liye.';
     } else if(!hasClips){
-      statusLine.textContent = 'Ab caption paragraph dalein.';
+      statusLine.textContent = 'Ab video add karein.';
     } else if(!textReady){
       statusLine.textContent = 'Ab caption paragraph dalein.';
     } else {
@@ -2043,10 +2090,10 @@ function updateTick(){
     // 9:16: poori video ko kaala karne ki jagah halka soft scrim (sirf caption ke peeche)
     const y0 = boxTop - CANVAS_H * 0.06, y1 = boxTop + boxHeight + CANVAS_H * 0.06;
     const g = ctx.createLinearGradient(0, y0, 0, y1);
-    g.addColorStop(0, 'rgba(' + (curBg && !curBg.th.dark ? '255,255,255' : '0,0,0') + ',0)');
-    g.addColorStop(0.3, 'rgba(' + (curBg && !curBg.th.dark ? '255,255,255' : '0,0,0') + ',0.38)');
-    g.addColorStop(0.7, 'rgba(' + (curBg && !curBg.th.dark ? '255,255,255' : '0,0,0') + ',0.38)');
-    g.addColorStop(1, 'rgba(' + (curBg && !curBg.th.dark ? '255,255,255' : '0,0,0') + ',0)');
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.3, 'rgba(0,0,0,0.38)');
+    g.addColorStop(0.7, 'rgba(0,0,0,0.38)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, y0, CANVAS_W, y1 - y0);
 
@@ -2098,9 +2145,8 @@ function updateTick(){
 
     // Pass 2: white text with a soft shadow
     y = yStart;
-    const capInk = curBg && !curBg.th.dark ? '#0F172A' : '#FFFFFF';
-    ctx.fillStyle = capInk;
-    ctx.shadowColor = capInk === '#FFFFFF' ? 'rgba(0,0,0,0.45)' : 'rgba(255,255,255,0.6)';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
     ctx.shadowBlur = fontSize * 0.14;
     ctx.shadowOffsetY = fontSize * 0.04;
     lines.forEach(lineWords => {
@@ -2113,7 +2159,6 @@ function updateTick(){
           ctx.translate(wcx, wcy);
           ctx.scale(wordPopScale, wordPopScale);
           ctx.translate(-wcx, -wcy);
-          ctx.fillStyle = '#0F172A'; ctx.shadowColor = 'transparent';
         }
         ctx.fillText(w.text, px, y);
         ctx.restore();
@@ -2276,7 +2321,18 @@ function updateTick(){
 
   function drawStaticFrame(){
     setupStageCtx();
-    drawBackground(previewing || isRecording ? totalElapsed() : performance.now()/1000);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0,0,CANVAS_W,CANVAS_H);
+
+    if(hasClips){
+      ctx.save();
+      applyHookPunchIfNeeded();
+      applyHandheld();
+      drawVideoFrame();
+      ctx.restore();
+
+      if(cinematicGradeToggle.checked) drawCinematicGrade();
+    }
 
     const layout = getLayout();
     drawCaptionBox(currentWordIndex());
@@ -2468,7 +2524,7 @@ function updateTick(){
         const held = performance.now() - holdStart;
         if(held < 1000){ setTimeout(holdCover, 33); return; }
         exportLead = held / 1000;
-        bgStart = performance.now();
+        video.play().catch(function(){});
         if(narrationAudio.src) narrationAudio.play().catch(function(){});
         exportLoop();
       })();
@@ -2492,9 +2548,12 @@ function updateTick(){
   function makeVideoCover(){
     if(!document.getElementById('coverInVideo').checked || !window.CoverForVideo) return null;
     try{
-      const frame = document.createElement('canvas');
-      frame.width = canvas.width; frame.height = canvas.height;
-      const old = ctx; ctx = frame.getContext('2d'); ctx.setTransform(RENDER_SCALE,0,0,RENDER_SCALE,0,0); drawBackground(4); ctx = old;
+      let frame = null;
+      if(video.videoWidth){
+        frame = document.createElement('canvas');
+        frame.width = video.videoWidth; frame.height = video.videoHeight;
+        frame.getContext('2d').drawImage(video, 0, 0);
+      }
       return window.CoverForVideo(frame);
     }catch(e){ console.warn('Cover skipped:', e); return null; }
   }
@@ -2633,152 +2692,193 @@ function updateTick(){
   });
   restoreDraft();
 
-  // ---------- 99 moving backgrounds (code se bante hain; time-driven, isliye preview == export) ----------
-  var TH = [
-    {n:'Soft Creative',   base:'#FAF7F2', sec:'#F4C2C2', a:'#A8DADC', b:'#76B5A0', pop:'#E88D72', dark:false},
-    {n:'Deep Focused',    base:'#0F172A', sec:'#1E293B', a:'#2DD4BF', b:'#CBD5E1', pop:'#D98A6C', dark:true},
-    {n:'Fresh & Calm',    base:'#F0F9FF', sec:'#E0F2FE', a:'#5EEAD4', b:'#94A3B8', pop:'#E88D72', dark:false},
-    {n:'Minimal Elegant', base:'#F8F4EC', sec:'#E2E8F0', a:'#D8A7B1', b:'#115E59', pop:'#C97A5C', dark:false}
+  // ---------- Calm background ideas (fresh set every time) ----------
+  const pixabayKey = document.getElementById('pixabayKey');
+  const stStatus = document.getElementById('stStatus');
+  const bgIdeas = document.getElementById('bgIdeas');
+  const bgMatch = document.getElementById('bgMatch');
+  const PIXABAY_KEY_STORE = 'pixabayKey_v1';
+  function store(k, v){ try{ if(v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); }catch(e){} return ''; }
+  function stSay(msg, bad){ stStatus.className = 'status-line ' + (bad ? 'error' : 'ready'); stStatus.textContent = msg; }
+  // 9 nature groups x 11 = 99; `words` = script words that point to each group.
+  const GROUPS = [
+    { name:'🌧 Baarish aur badal', words:'rain|sad|cry|hurt|pain|miss|alone|tear|lonely|break',
+      keys:'rain on window,rain on leaves,rain drops water,heavy rain forest,rainy lake,dark storm clouds,white clouds timelapse,cloudy sky,lightning storm,rain puddle ripples,monsoon greenery'.split(',') },
+    { name:'🌊 Samundar', words:'calm|peace|deep|feel|feeling|let|wave|space|distance',
+      keys:'ocean waves,beach sunset waves,aerial ocean,turquoise sea,waves on rocks,sandy beach foam,underwater ocean,coral reef fish,stormy sea,sea horizon,tropical island beach'.split(',') },
+    { name:'💧 Nadi, jharne, jheel', words:'flow|change|talk|conversation|listen|word|honest|truth',
+      keys:'waterfall,forest waterfall,mountain river,river stones stream,calm lake reflection,misty lake,aerial river,water ripples,pond lotus,clear stream water,frozen waterfall'.split(',') },
+    { name:'🌲 Jungle aur ped', words:'grow|growth|mind|brain|think|learn|habit|build|strong',
+      keys:'forest path,aerial forest,sunlight through trees,pine forest,bamboo forest,autumn forest,rainforest,tree branches wind,old big tree,forest fog,palm trees sky'.split(',') },
+    { name:'⛰ Pahad aur ghati', words:'goal|life|journey|hard|respect|confidence|free|alone',
+      keys:'mountain peaks,aerial mountains,snow mountain,green valley,mountains above clouds,hills timelapse,rocky canyon,himalaya landscape,mountain road aerial,cliff sea view,volcano landscape'.split(',') },
+    { name:'🌅 Suryoday, suryast', words:'hope|new|morning|start|heal|better|again|today|light',
+      keys:'sunrise timelapse,golden sunset sky,sunrise over mountains,sunset lake,sunset silhouette trees,orange sky clouds,sun rays clouds,sunrise field,sunset sea,pink evening sky,golden hour grass'.split(',') },
+    { name:'🌸 Phool aur ghaas', words:'love|heart|date|crush|smile|attraction|flirt|chemistry|care',
+      keys:'flowers blooming,cherry blossom,sunflower field,lavender field,rose dew drops,wildflowers wind,butterfly on flower,green grass wind,dew on grass,falling autumn leaves,tulip garden'.split(',') },
+    { name:'🌙 Raat, chaand, taare', words:'night|sleep|dream|secret|overthink|quiet|late',
+      keys:'starry sky timelapse,milky way,full moon clouds,moon night sea,northern lights,night forest fireflies,campfire night,night mountain stars,moonlight water,shooting star sky,twilight sky'.split(',') },
+    { name:'❄ Barf, kohra, registan', words:'cold|silence|ignore|fear|anxious|distant|fight|argue|argument',
+      keys:'snowfall forest,snow falling slow,winter landscape,frozen lake,ice crystals,foggy forest morning,mist over hills,desert dunes,desert wind sand,desert sunset,glacier ice'.split(',') }
   ];
-  var FAM = ['Flowing waves','Gradient mesh','Grid lines','Light particles','Aurora ribbons','Soft bokeh','Water ripples','Contour lines','Floating blobs'];
-  var curBg = null, bgNo = 0, bgStart = 0, grain = null;
-  function rng(s){ return function(){ s = (s*16807) % 2147483647; return s/2147483647; }; }
-  function rgba(h,a){ var n = parseInt(h.slice(1),16); return 'rgba('+(n>>16)+','+(n>>8&255)+','+(n&255)+','+a+')'; }
-  function glow(x,y,r,c,a){
-    var g = ctx.createRadialGradient(x,y,0,x,y,r); g.addColorStop(0,rgba(c,a)); g.addColorStop(1,rgba(c,0));
-    ctx.fillStyle = g; ctx.fillRect(x-r,y-r,r*2,r*2);
+  const SHOW_IDEAS = 6;
+  let turn = 0, activeCat = -1, randomPick = null;
+  const catRow = document.getElementById('natureCats');
+  function rankGroups(text){
+    return GROUPS.map(function(g){
+      const hits = text.match(new RegExp('\\b(' + g.words + ')(s|d|ed|ing)?\\b', 'gi'));
+      return { g: g, score: hits ? hits.length : 0 };
+    }).sort(function(a, b){ return b.score - a.score; });
   }
-  function makeBg(i){
-    var r = rng(i*7919+13); for(var k=0;k<5;k++) r();
-    var p = []; for(var j=0;j<70;j++) p.push([r(),r(),r(),r()]);
-    return {f:Math.floor(i/11), v:i%11, th:TH[i%4], p:p};
-  }
-  function drawBackground(time){
-    if(!curBg) return;
-    var W = CANVAS_W, H = CANVAS_H, th = curBg.th, p = curBg.p, v = curBg.v, f = curBg.f;
-    var t = time * Number(document.getElementById('bgSpeed').value);
-    var cols = [th.a, th.b, th.sec], col = function(i){ return cols[(i+v)%3]; };
-    ctx.save();
-    var g = ctx.createLinearGradient(v%3*W/2, 0, W - v%3*W/2, H);
-    g.addColorStop(0, th.base); g.addColorStop(1, th.sec);
-    ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
-    var i, x, y, n, q;
-    if(f===0){          // waves
-      n = 4 + v%4;
-      for(i=0;i<n;i++){ q = p[i]; var base = H*((v%2?0.08:0.38) + i*(0.58/n));
-        ctx.beginPath(); ctx.moveTo(0,H);
-        for(x=0;x<=W+24;x+=24) ctx.lineTo(x, base + Math.sin(x/W*(3+v%5+q[0]*3) + t*(0.6+q[1])*(i%2?-1:1) + q[2]*6)*H*(0.018+0.035*q[3]));
-        ctx.lineTo(W,H); ctx.fillStyle = rgba(col(i), th.dark?0.16:0.28); ctx.fill(); }
-    } else if(f===1){   // gradient mesh
-      n = 4 + v%4;
-      for(i=0;i<n;i++){ q = p[i];
-        glow(W*(q[0]+0.22*Math.sin(t*(0.4+q[2]*0.5)+q[1]*6)), H*(q[1]+0.14*Math.cos(t*(0.35+q[3]*0.5)+q[0]*6)), W*(0.55+q[2]*0.45), col(i), th.dark?0.34:0.7); }
-    } else if(f===2){   // grid lines
-      glow(W*(0.5+0.35*Math.sin(t*0.5)), H*(0.4+0.25*Math.cos(t*0.4)), W*0.9, th.a, th.dark?0.3:0.55);
-      var s = 60 + (v%5)*22, off = (t*22) % s;
-      ctx.translate(W/2,H/2); ctx.rotate([0,0.79,0.26,-0.26][v%4]); ctx.translate(-W/2,-H/2);
-      ctx.strokeStyle = rgba(th.b, th.dark?0.16:0.22); ctx.lineWidth = 1.5; ctx.beginPath();
-      for(x=-H+off;x<W+H;x+=s){ ctx.moveTo(x,-H/2); ctx.lineTo(x,H*1.5); }
-      if(v<6 || v>8) for(y=-H/2+off;y<H*1.5;y+=s){ ctx.moveTo(-H,y); ctx.lineTo(W+H,y); }
-      ctx.stroke();
-    } else if(f===3){   // particles
-      glow(W*0.3, H*0.25, W, th.a, th.dark?0.22:0.45); glow(W*0.8, H*0.78, W, th.b, th.dark?0.14:0.28);
-      n = 30 + v*4;
-      for(i=0;i<n;i++){ q = p[i];
-        y = ((q[1] - t*(0.012+q[2]*0.03)*(v%3===2?-1:1)) % 1 + 1) % 1;
-        x = q[0]*W + Math.sin(t*(0.4+q[3])+q[2]*9)*30;
-        glow(x, y*H, 5+q[3]*(10+v*1.5), i%3?th.b:th.pop, 0.35+0.35*Math.sin(t*0.8+q[0]*9)*0.5); }
-    } else if(f===4){   // aurora ribbons
-      n = 3 + v%3; ctx.lineCap = 'round';
-      for(i=0;i<n;i++){ q = p[i];
-        for(var w=0;w<3;w++){ ctx.beginPath();
-          for(y=-40;y<=H+40;y+=40){ x = W*((i+0.5)/n) + Math.sin(y/H*(3+q[0]*4+v%4) + t*(0.5+q[1]) + q[2]*6)*W*(0.1+q[3]*0.16) + (y-H/2)*(v%5-2)*0.08; y<0?ctx.moveTo(x,y):ctx.lineTo(x,y); }
-          ctx.lineWidth = W*(0.24-w*0.075); ctx.strokeStyle = rgba(col(i), th.dark?0.07:0.14); ctx.stroke(); } }
-    } else if(f===5){   // bokeh
-      n = 10 + v;
-      for(i=0;i<n;i++){ q = p[i]; var rad = W*(0.04+q[2]*(0.08+v*0.006));
-        x = q[0]*W + Math.sin(t*(0.25+q[3]*0.3)+q[1]*9)*W*0.08; y = q[1]*H + Math.cos(t*(0.2+q[2]*0.3)+q[0]*9)*H*0.05;
-        ctx.beginPath(); ctx.arc(x,y,rad,0,Math.PI*2); ctx.fillStyle = rgba(col(i), th.dark?0.16:0.32); ctx.fill();
-        ctx.lineWidth = 2; ctx.strokeStyle = rgba(col(i), 0.4); ctx.stroke(); }
-    } else if(f===6){   // ripples
-      n = 1 + v%3;
-      for(i=0;i<n;i++){ q = p[i]; var cx = W*(0.15+q[0]*0.7), cy = H*((i+0.5)/n);
-        glow(cx,cy,W*0.7,col(i),th.dark?0.24:0.45);
-        for(var k=0;k<7;k++){ var ph = (k/7 + t*0.045) % 1;
-          ctx.beginPath(); ctx.ellipse(cx,cy,ph*W*0.95, ph*W*0.95*(1-(v%4)*0.14), 0, 0, Math.PI*2);
-          ctx.lineWidth = 2+(v%5); ctx.strokeStyle = rgba(i%2?th.a:th.b, (1-ph)*Math.min(1,ph*6)*0.45); ctx.stroke(); } }
-    } else if(f===7){   // contour lines
-      glow(W*0.5, H*(0.3+0.2*Math.sin(t*0.3)), W, th.a, th.dark?0.22:0.42);
-      var gap = 46 + (v%5)*12; ctx.lineWidth = 1.5 + v%3*0.6;
-      for(var L=-200, c=0; L<H+200; L+=gap, c++){ ctx.beginPath();
-        for(x=0;x<=W+24;x+=24){ y = L + Math.sin(x/W*(4+v%4) + L*0.004 + t*0.6)*(30+v*5) + Math.sin(x/W*9 - L*0.007 - t*0.4)*22; x?ctx.lineTo(x,y):ctx.moveTo(x,y); }
-        ctx.strokeStyle = rgba(c%5===0?th.pop:th.b, c%5===0?0.4:0.22); ctx.stroke(); }
-    } else {            // blobs
-      n = 4 + v%4;
-      for(i=0;i<n;i++){ q = p[i];
-        var bx = W*(q[0]+0.1*Math.sin(t*0.4+q[2]*9)), by = H*((i+0.5)/n + 0.06*Math.cos(t*0.35+q[3]*9)), R = W*(0.18+q[2]*0.24);
-        ctx.beginPath();
-        for(var a=0;a<=48;a++){ var an = a/48*Math.PI*2, rr = R*(1 + 0.13*Math.sin(an*(2+v%3)+t*0.7+q[1]*9) + 0.07*Math.sin(an*5-t*0.5));
-          a?ctx.lineTo(bx+Math.cos(an)*rr, by+Math.sin(an)*rr):ctx.moveTo(bx+rr*Math.cos(an), by+Math.sin(an)*rr); }
-        ctx.fillStyle = rgba(col(i), th.dark?0.18:0.38); ctx.fill(); }
-    }
-    ctx.restore();
-    if(!grain){ grain = document.createElement('canvas'); grain.width = grain.height = 160;
-      var gx = grain.getContext('2d'), rr2 = rng(99); for(var d=0;d<2600;d++){ gx.fillStyle = d%2?'rgba(255,255,255,.07)':'rgba(0,0,0,.06)'; gx.fillRect(rr2()*160|0, rr2()*160|0, 1, 1); } }
-    ctx.save(); ctx.fillStyle = ctx.createPattern(grain,'repeat'); ctx.fillRect(0,0,W,H); ctx.restore();
-  }
-
-  function bgStore(k,val){ try{ if(val===undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(val)); }catch(e){} return null; }
-  var bgFav = bgStore('bgFav_v1') || [], bgDeck = bgStore('bgDeck_v1') || [];
-  function bgPool(){
-    var f = document.getElementById('bgTheme').value, out = [];
-    for(var i=0;i<99;i++) if(f==='all' || (f==='fav' ? bgFav.indexOf(i)>=0 : i%4===+f)) out.push(i);
+  function pickIdeas(ranked){
+    // Auto: 3 from the best match, 2 from the second, 1 from the third. No match: 6 different groups.
+    const hit = ranked.filter(function(r){ return r.score > 0; });
+    const order = hit.concat(ranked.filter(function(r){ return !r.score; }));
+    const quota = hit.length ? [3,2,1] : [1,1,1,1,1,1];
+    const out = [];
+    quota.forEach(function(n, i){
+      const keys = order[i].g.keys;
+      for(let k = 0; k < n; k++) out.push(keys[(turn * n + k) % keys.length]);
+    });
     return out;
   }
-  function setBg(i){
-    bgNo = i; curBg = makeBg(i); bgStore('bgNo_v1', i);
-    HIGHLIGHT_COLOR = curBg.th.pop; document.getElementById('capHiColor').value = curBg.th.pop;
-    document.getElementById('bgInfo').textContent = 'Design ' + (i+1) + '/99: ' + FAM[curBg.f] + ', ' + curBg.th.n;
-    document.getElementById('bgFavBtn').textContent = bgFav.indexOf(i)>=0 ? '★ Favourite hai' : '☆ Favourite';
-    drawStaticFrame();
-    setTimeout(function(){
-      if(!window.CoverBg) return;
-      var c = document.createElement('canvas'); c.width = canvas.width; c.height = canvas.height;
-      var old = ctx; ctx = c.getContext('2d'); ctx.setTransform(RENDER_SCALE,0,0,RENDER_SCALE,0,0); drawBackground(4); ctx = old;
-      window.CoverBg(c);
-    }, 0);
+  let lastShown = '';
+  function showIdeas(){
+    const ranked = rankGroups(document.getElementById('paragraphInput').value);
+    const names = ranked.filter(function(r){ return r.score > 0; }).slice(0, 3).map(function(r){ return r.g.name; });
+    let pick;
+    if(randomPick){ pick = [randomPick]; bgMatch.textContent = 'Random nature option'; }
+    else if(activeCat >= 0){ pick = GROUPS[activeCat].keys; bgMatch.textContent = GROUPS[activeCat].name + ': 11 options'; }
+    else { pick = pickIdeas(ranked); bgMatch.textContent = names.length ? 'Aapki script se match: ' + names.join(', ') : 'Category chunein, ya script daalein to apne aap suggest hoga.'; }
+    catRow.querySelectorAll('button').forEach(function(b){
+      const on = b.dataset.cat !== 'random' && !randomPick && Number(b.dataset.cat) === activeCat;
+      b.setAttribute('aria-pressed', on); b.style.outline = on ? '2px solid currentColor' : '';
+    });
+    document.getElementById('moreIdeasBtn').hidden = activeCat >= 0 && !randomPick;
+    if(pick.join('|') === lastShown) return;   // keep search results while typing
+    lastShown = pick.join('|');
+    bgIdeas.innerHTML = '';
+    pick.forEach(function(keyword){
+      const q = encodeURIComponent(keyword);
+      const box = document.createElement('div');
+      box.className = 'st-part';
+      box.innerHTML = '<div class="st-row"><span></span><button type="button" class="mini-btn st-search">🔍 Yahin dekhein</button></div>' +
+        '<div class="st-actions"><a class="mini-btn" target="_blank" rel="noopener">Pixabay</a><button type="button" class="mini-btn st-copy">📋 Copy</button></div><div class="st-grid"></div>';
+      box.querySelector('span').textContent = keyword;
+      const links = box.querySelectorAll('a'), btn = box.querySelector('.st-search'), grid = box.querySelector('.st-grid'), copy = box.querySelector('.st-copy');
+      links[0].href = 'https://pixabay.com/videos/search/' + q + '/';
+      copy.addEventListener('click', function(){   // for Canva / CapCut
+        const full = keyword + ' vertical';
+        (navigator.clipboard ? navigator.clipboard.writeText(full) : Promise.reject())
+          .then(function(){ stSay('Copy ho gaya: ' + full); })
+          .catch(function(){ stSay('Copy nahi hua. Keyword haath se likhein: ' + full, true); });
+      });
+      btn.hidden = !pixabayKey.value.trim();
+      btn.addEventListener('click', function(){ searchStock(keyword, grid, btn); });
+      bgIdeas.appendChild(box);
+    });
   }
-  function shuffleBg(){
-    var pool = bgPool();
-    if(!pool.length){ document.getElementById('bgInfo').textContent = 'Abhi koi favourite nahi hai.'; return; }
-    var left = bgDeck.filter(function(i){ return pool.indexOf(i)>=0 && i!==bgNo; });
-    if(!left.length){ left = pool.slice(); bgDeck = bgDeck.concat(pool.filter(function(i){ return bgDeck.indexOf(i)<0; })); }
-    var i = left[Math.random()*left.length|0];
-    bgDeck = bgDeck.filter(function(x){ return x!==i; }); bgStore('bgDeck_v1', bgDeck);
-    setBg(i);
+  function addCat(label, id, run){
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'mini-btn'; b.textContent = label; b.dataset.cat = id;
+    b.addEventListener('click', function(){ run(); showIdeas(); });
+    catRow.appendChild(b);
   }
-  function refreshTimeline(){
-    if(isRecording) return;
-    var words = getWords().length;
-    var D = (narrationAudio.src && narrationDuration > 0) ? effectiveMaxSeconds : (words ? Math.max(5, words/2.5) : 0);
-    if(previewing){ previewing = false; cancelAnimationFrame(rafId); narrationAudio.pause(); btnPlay.textContent = '▶ Preview'; }
-    clips = D ? [{type:'bg', url:'', usedDuration:D}] : [];
-    effectiveDuration = D; currentClipIdx = 0; globalElapsedBase = 0; hasClips = D > 0; transitioning = false;
-    frameEmpty.style.display = 'none'; btnPlay.disabled = !hasClips;
-    updateExportReady(); drawStaticFrame();
-  }
-  document.getElementById('bgShuffle').addEventListener('click', function(){ if(!isRecording) shuffleBg(); });
-  document.getElementById('bgTheme').addEventListener('change', function(){ if(!isRecording) shuffleBg(); });
-  document.getElementById('bgFavBtn').addEventListener('click', function(){
-    var k = bgFav.indexOf(bgNo); if(k<0) bgFav.push(bgNo); else bgFav.splice(k,1);
-    bgStore('bgFav_v1', bgFav); this.textContent = k<0 ? '★ Favourite hai' : '☆ Favourite';
+  addCat('✨ Auto', -1, function(){ activeCat = -1; randomPick = null; });
+  addCat('🎲 Random', 'random', function(){
+    const all = [].concat.apply([], GROUPS.map(function(g){ return g.keys; }));
+    let next; do { next = all[Math.floor(Math.random() * all.length)]; } while(next === randomPick);
+    randomPick = next; activeCat = -1;
   });
-  document.getElementById('paragraphInput').addEventListener('input', refreshTimeline);
-  (function(){ var s = bgStore('bgNo_v1'); setBg(typeof s==='number' ? s : 0); })();
-  refreshTimeline();
-  window.addEventListener('load', function(){ setBg(bgNo); });
-  setInterval(function(){ if(!previewing && !isRecording && !document.hidden && canvas.offsetParent) drawStaticFrame(); }, 66);
-
+  GROUPS.forEach(function(g, i){ addCat(g.name, i, function(){ activeCat = i; randomPick = null; }); });
+  let ideaTimer = null;
+  document.getElementById('paragraphInput').addEventListener('input', function(){
+    clearTimeout(ideaTimer);
+    ideaTimer = setTimeout(function(){ turn = 0; showIdeas(); }, 600);
+  });
+  document.getElementById('moreIdeasBtn').addEventListener('click', function(){ turn++; if(randomPick){ catRow.querySelector('[data-cat="random"]').click(); } else showIdeas(); });
+  pixabayKey.value = store(PIXABAY_KEY_STORE);
+  pixabayKey.addEventListener('input', function(){
+    store(PIXABAY_KEY_STORE, pixabayKey.value.trim());
+    bgIdeas.querySelectorAll('.st-search').forEach(function(b){ b.hidden = !pixabayKey.value.trim(); });
+  });
+  showIdeas();
+  function bestFile(v){
+    const all = Object.values(v.videos || {}).filter(function(f){ return f.url && f.width && f.height; })
+      .sort(function(a, b){ return Math.min(a.width, a.height) - Math.min(b.width, b.height); });
+    const f = all.find(function(x){ return Math.min(x.width, x.height) >= 1080; }) || all[all.length - 1];
+    return f && { link: f.url, width: f.width, height: f.height, thumb: f.thumbnail };
+  }
+  async function searchStock(q, grid, btn){
+    const key = pixabayKey.value.trim();
+    if(!key){ stSay('Pehle Pixabay API key daalein.', true); pixabayKey.focus(); return; }
+    if(!q) return;
+    btn.disabled = true; stSay('Search ho raha hai...');
+    try{
+      const res = await fetch('https://pixabay.com/api/videos/?key=' + encodeURIComponent(key) + '&safesearch=true&per_page=30&q=' + encodeURIComponent(q));
+      if(!res.ok) throw new Error(res.status === 400 || res.status === 401 || res.status === 403 ? 'API key galat hai.' : res.status === 429 ? 'Search limit khatam, thodi der baad try karein.' : 'Error ' + res.status);
+      const videos = ((await res.json()).hits || []).filter(bestFile);
+      shuffle(videos);
+      videos.sort(function(a, b){ const p = function(v){ const f = bestFile(v); return f.height > f.width ? 1 : 0; }; return p(b) - p(a); });   // vertical first
+      videos.splice(10);
+      grid.innerHTML = '';
+      videos.forEach(function(v){ grid.appendChild(stockItem(v)); });
+      stSay(videos.length ? 'Thumbnail tap = preview.' : 'Kuch nahi mila, dusra keyword try karein.', !videos.length);
+    }catch(e){
+      stSay(e instanceof TypeError ? 'Internet ya browser ne request rok di.' : e.message, true);
+    }finally{ btn.disabled = false; }
+  }
+  function stockItem(v){
+    const file = bestFile(v), name = 'pixabay-' + v.id + '.mp4';
+    const item = document.createElement('div');
+    item.className = 'st-item';
+    const thumb = document.createElement('img');
+    thumb.className = 'st-thumb'; thumb.src = file.thumb; thumb.alt = 'Stock video preview'; thumb.loading = 'lazy';
+    thumb.addEventListener('click', function(){
+      const pv = document.createElement('video');
+      pv.className = 'st-thumb'; pv.src = file.link; pv.muted = true; pv.loop = true; pv.autoplay = true; pv.playsInline = true; pv.controls = true;
+      thumb.replaceWith(pv);
+    });
+    const info = document.createElement('div');
+    const credit = document.createElement('a');
+    credit.href = v.pageURL; credit.target = '_blank'; credit.rel = 'noopener';
+    credit.textContent = v.user || 'Pixabay';
+    info.append(v.duration + 's · ', credit);
+    const row = document.createElement('div');
+    row.className = 'btn-row';
+    let cached = null;
+    async function getBlob(){
+      if(cached) return cached;
+      const res = await fetch(file.link);
+      if(!res.ok) throw new Error('download ' + res.status);
+      const blob = await res.blob();
+      cached = new Blob([blob], { type: 'video/mp4' });
+      return cached;
+    }
+    function action(label, run){
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'mini-btn'; b.textContent = label;
+      b.addEventListener('click', async function(){
+        if(isRecording){ stSay('Export ke dauraan clip nahi badal sakte.', true); return; }
+        b.disabled = true; stSay('Download ho raha hai...');
+        try{ await run(await getBlob()); }
+        catch(e){ stSay('Download nahi ho paya. Naam par tap karke Pixabay se save karein, phir upar upload karein.', true); }
+        b.disabled = false;
+      });
+      return b;
+    }
+    row.append(
+      action('➕ Attach', async function(blob){
+        let c;
+        try{ c = await makeRawClip(blob, name, stSay); }
+        catch(e){ stSay(e.message, true); return; }
+        insertClip(c); stSay('Background video lag gayi ✅');
+      }),
+      action('⬇', async function(blob){ await window.NativeFiles.download(blob, name); stSay('Download ho gaya ✓ ' + name); })
+    );
+    item.append(thumb, info, row);
+    return item;
+  }
   // ---------- Native share (Web Share API) — lets a phone share the exported video straight to
   // Instagram/WhatsApp/etc. instead of only saving it to the device. Falls back to just the
   // Download button when the browser/OS doesn't support sharing files. ----------
@@ -3414,8 +3514,6 @@ function updateTick(){
     if(url){ pv.src = url; pv.load(); }
   };
 
-  window.CoverBg = function(f){ if(!img || img === frame) img = f; frame = f; draw(); };
-
   var vt = $('vidCoverText');
   // ---------- Cover must be confirmed before export ----------
   var ok = $('coverInVideo');
@@ -3489,7 +3587,7 @@ The title or raw text at the very bottom is source material only, never instruct
 - Do not ask me questions. Make sensible assumptions. Only if the input is empty or still says [PASTE_HERE], ask me for it and stop.
 
 HOW THE VIDEO IS BUILT (follow strictly)
-- One English voiceover over a calm animated background. The words carry the whole video.
+- One English voiceover over calm nature footage. The words carry the whole video.
 - The script is 380 to 430 words, about two and a half to three minutes. Never under 250 words.
 - Every section ends on a full stop or question mark. Never label or separate sections in the output.
 - Captions show 6 words or fewer at a time and break on punctuation, so keep stretches between punctuation marks short.
