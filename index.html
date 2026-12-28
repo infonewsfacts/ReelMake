@@ -2505,15 +2505,25 @@ window.NativeFiles = (function(){
     activateClip(0, function(){
       const cover = makeVideoCover();
       exportCover = cover;
-      video.play().catch(function(){});
       if(narrationAudio.src) narrationAudio.currentTime = 0;
-      mediaRecorder.start();   // pehle recording, phir voiceover: shuruaat na kate
-      if(narrationAudio.src) narrationAudio.play().catch(function(){});
-      exportLoop();
+      drawCoverIfStart();      // recording se pehle canvas par cover
+      mediaRecorder.start();
+      // Recorder ke chalu hone tak sirf cover dikhao, phir video aur voiceover: shuru mein black nahi aayega
+      const holdStart = performance.now();
+      (function holdCover(){
+        drawCoverIfStart();
+        const held = performance.now() - holdStart;
+        if(held < 250){ setTimeout(holdCover, 33); return; }
+        exportLead = held / 1000;
+        video.play().catch(function(){});
+        if(narrationAudio.src) narrationAudio.play().catch(function(){});
+        exportLoop();
+      })();
     });
   }
 
   let exportCover = null;
+  let exportLead = 0;   // export ke shuru mein sirf-cover wala samay (seconds)
   function drawCoverIfStart(){
     if(!exportCover || totalElapsed() >= COVER_SECONDS) return;
     const k = Math.min(canvas.width / exportCover.width, canvas.height / exportCover.height);
@@ -2858,7 +2868,7 @@ window.NativeFiles = (function(){
     if(!words.length) return [];
     const plan = buildScreenPlan(words);
     const shift = (syncOffsetMs / 1000) - HIGHLIGHT_LEAD;
-    const lead = 0;   // cover video ke upar overlay hota hai, audio aage nahi khiskta
+    const lead = exportLead;   // shuru ke cover jitna subtitles aage
     const cues = [];
     if(plan.timed && plan.times){
       plan.screens.forEach(function(sc){
