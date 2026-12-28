@@ -2516,6 +2516,11 @@ function updateTick(){
       exportCover = cover;
       if(narrationAudio.src) narrationAudio.currentTime = 0;
       drawCoverIfStart();      // recording se pehle canvas par cover
+      coverStamp = null;
+      if(cover){
+        const w = canvas.width, h = canvas.height;
+        canvas.toBlob(function(b){ if(b) coverStamp = { blob: b, w: w, h: h }; }, 'image/png');
+      }
       mediaRecorder.start();
       // Recorder ke chalu hone tak sirf cover dikhao, phir video aur voiceover: shuru mein black nahi aayega
       const holdStart = performance.now();
@@ -2532,6 +2537,7 @@ function updateTick(){
   }
 
   let exportCover = null;
+  let coverStamp = null;   // export ke baad 0s par lagane wala cover: {blob, w, h}
   let exportLead = 0;   // export ke shuru mein sirf-cover wala samay (seconds)
   function drawCoverIfStart(){
     if(!exportCover) return;
@@ -2611,9 +2617,10 @@ function updateTick(){
     RENDER_SCALE = 1; applyCanvasResolution(); drawStaticFrame();
     updateFormatNote(ext);
     // Download turant chalu; converter sirf tab apne aap chale jab recording MP4 na ho
-    if(convertBtn && ext !== 'mp4' && /^https?:$/.test(location.protocol)) convertBtn.click();
     btnExport.disabled = false;
     btnPlay.disabled = false;
+    // cover ko 0 second se lagane ke liye har export ke baad process karo
+    if(convertBtn && (coverStamp || ext !== 'mp4')) convertBtn.click();
   }
 
   // ---------- Draft auto-save (text + toggle settings only, via localStorage) ----------
@@ -3039,7 +3046,7 @@ function updateTick(){
     const inExt = lastFilename.split('.').pop();
     convertBtn.disabled = true;
     converting = true;
-    
+    downloadBtn.disabled = true; btnExport.disabled = true;
     statusLine.className = 'status-line';
     statusLine.textContent = 'Converter load ho raha hai (~30MB, pehli baar)...';
     try{
@@ -3051,17 +3058,30 @@ function updateTick(){
       });
       const inName = 'in.' + inExt;
       await ff.writeFile(inName, new Uint8Array(await lastBlob.arrayBuffer()));
-      // H.264 recording ho to video copy (tez), warna H.264 mein re-encode
-      const args = ['-i', inName].concat(/avc1|h264/.test(chosenMime)
-        ? ['-c:v', 'copy']
-        : ['-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-profile:v', 'high']);
+      const stamp = coverStamp;
+      let args;
+      if(stamp){
+        // cover ko pehle frame (0s) se video ke upar chipkao; iske liye video re-encode hoti hai
+        await ff.writeFile('cover.png', new Uint8Array(await stamp.blob.arrayBuffer()));
+        args = ['-i', inName, '-i', 'cover.png', '-filter_complex',
+          '[0:v]fps=30:start_time=0,scale=' + stamp.w + ':' + stamp.h + ',setsar=1[v];' +
+          '[v][1:v]overlay=0:0:enable=lt(t\\,' + exportLead.toFixed(3) + '),format=yuv420p[out]',
+          '-map', '[out]', '-map', '0:a?',
+          '-c:v', 'libx264', '-preset', 'superfast', '-crf', '20', '-profile:v', 'high'];
+      } else {
+        // H.264 recording ho to video copy (tez), warna H.264 mein re-encode
+        args = ['-i', inName].concat(/avc1|h264/.test(chosenMime)
+          ? ['-c:v', 'copy']
+          : ['-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-profile:v', 'high']);
+      }
       if(loudNormToggle && loudNormToggle.checked) args.push('-af', 'loudnorm=I=-14:TP=-1.5:LRA=11');
-      if(narrationAudio.src && narrationDuration > 0) args.push('-t', effectiveDuration.toFixed(3));
+      if(narrationAudio.src && narrationDuration > 0) args.push('-t', (effectiveDuration + exportLead).toFixed(3));
       args.push('-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', 'out.mp4');
       const code = await ff.exec(args);
       if(code !== 0) throw new Error('ffmpeg exit ' + code);
       const data = await ff.readFile('out.mp4');
-      try{ await ff.deleteFile(inName); await ff.deleteFile('out.mp4'); }catch(e){}
+      try{ await ff.deleteFile(inName); await ff.deleteFile('out.mp4'); if(stamp) await ff.deleteFile('cover.png'); }catch(e){}
+      coverStamp = null;   // dobara dabane par cover pehle se laga hai
       lastBlob = new Blob([data.buffer], { type: 'video/mp4' });
       lastFilename = 'caption-video.mp4';
       chosenMime = 'video/mp4';
@@ -3070,12 +3090,13 @@ function updateTick(){
       convertBtn.style.display = 'none';
       progressFill.style.width = '100%';
       statusLine.className = 'status-line ready';
-      statusLine.textContent = 'MP4 conversion complete.';
+      statusLine.textContent = stamp ? 'Ho gaya ✅ Cover 0 second se laga hai. Ab Download karein.' : 'MP4 conversion complete.';
       if(exportNoAudio){ statusLine.className = 'status-line error'; statusLine.textContent = 'MP4 bani hai, lekin audio record nahi hua. Chrome mein dobara export karein.'; }
     }catch(err){
       console.error('MP4 conversion failed:', err);
       statusLine.className = 'status-line error';
-      statusLine.textContent = 'Converter load/run nahi hua (internet ya browser limit). Original file download karke HandBrake/CapCut se MP4 bana lo, ya Chrome/Edge latest mein export karo.';
+      statusLine.textContent = coverStamp ? 'Cover 0 second par NAHI lag paya (internet ya phone memory). Internet check karke neeche wala button dobara dabayein.' : 'Converter load/run nahi hua (internet ya browser limit). Original file download karke HandBrake/CapCut se MP4 bana lo, ya Chrome/Edge latest mein export karo.';
+      if(coverStamp) convertBtn.textContent = '🔁 Cover dobara lagayein';
       convertBtn.disabled = false;
     }
     converting = false;
