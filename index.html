@@ -2369,7 +2369,6 @@ window.NativeFiles = (function(){
     const now = performance.now();
     if(now - lastDrawAt < 31) return;
     lastDrawAt = now; drawStaticFrame();
-    if(isRecording) drawCoverIfStart();
   }
 
   function previewLoop(){
@@ -2503,6 +2502,8 @@ window.NativeFiles = (function(){
     globalElapsedBase = 0;
 
     activateClip(0, function(){
+      video.pause();
+      video.currentTime = 0;
       const cover = makeVideoCover();
       exportCover = cover;
       if(narrationAudio.src) narrationAudio.currentTime = 0;
@@ -2513,7 +2514,7 @@ window.NativeFiles = (function(){
       (function holdCover(){
         drawCoverIfStart();
         const held = performance.now() - holdStart;
-        if(held < 250){ setTimeout(holdCover, 33); return; }
+        if(held < 1000){ setTimeout(holdCover, 33); return; }
         exportLead = held / 1000;
         video.play().catch(function(){});
         if(narrationAudio.src) narrationAudio.play().catch(function(){});
@@ -2525,7 +2526,7 @@ window.NativeFiles = (function(){
   let exportCover = null;
   let exportLead = 0;   // export ke shuru mein sirf-cover wala samay (seconds)
   function drawCoverIfStart(){
-    if(!exportCover || totalElapsed() >= COVER_SECONDS) return;
+    if(!exportCover) return;
     const k = Math.min(canvas.width / exportCover.width, canvas.height / exportCover.height);
     const w = exportCover.width * k, h = exportCover.height * k;
     ctx.save(); ctx.setTransform(1,0,0,1,0,0);
