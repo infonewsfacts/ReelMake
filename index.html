@@ -299,16 +299,17 @@ textarea{padding:6px 7px;}
         <span id="dropLabel" role="status">⬆ Downloaded video upload karein</span>
         <input type="file" id="mediaInput" accept="video/*,.mp4,.m4v,.mov,.mkv,.webm,.avi,.3gp,.wmv,.flv,.mpg,.mpeg,.ts">
       </label>
-      <label class="field-label">Script ke hisaab se background keywords</label>
-      <p class="hint" id="bgMatch" style="margin:0;"></p>
+      <label class="field-label">99 nature background videos</label>
+      <div class="btn-row" id="natureCats" style="flex-wrap:wrap;"></div>
+      <p class="hint" id="bgMatch" style="margin:8px 0 0;"></p>
       <div id="bgIdeas"></div>
       <div class="btn-row"><button type="button" class="mini-btn" id="moreIdeasBtn">🔄 Naye options dikhao</button></div>
       <details style="margin:8px 0 0;">
-        <summary>Optional: app ke andar search (Pexels API key)</summary>
-        <div class="st-key"><input class="cv-in" type="password" id="pexelsKey" placeholder="Pexels API key" autocomplete="off"><a class="mini-btn" href="https://www.pexels.com/api/" target="_blank" rel="noopener" style="text-decoration:none;white-space:nowrap;">Free key lein</a></div>
+        <summary>Optional: app ke andar search (Pixabay API key)</summary>
+        <div class="st-key"><input class="cv-in" type="password" id="pixabayKey" placeholder="Pixabay API key" autocomplete="off"><a class="mini-btn" href="https://pixabay.com/api/docs/" target="_blank" rel="noopener" style="text-decoration:none;white-space:nowrap;">Free key lein</a></div>
       </details>
       <div class="status-line" id="stStatus"></div>
-      <p class="hint" style="margin:6px 0 8px;"><a href="https://www.pexels.com" target="_blank" rel="noopener">Videos provided by Pexels</a></p>
+      <p class="hint" style="margin:6px 0 8px;"><a href="https://pixabay.com" target="_blank" rel="noopener">Videos provided by Pixabay</a></p>
 
       <ul class="clip-list" id="clipList"></ul>
       <div class="total-line" id="totalLine" style="display:none;"></div>
@@ -2685,28 +2686,37 @@ window.NativeFiles = (function(){
   restoreDraft();
 
   // ---------- Calm background ideas (fresh set every time) ----------
-  const pexelsKey = document.getElementById('pexelsKey');
+  const pixabayKey = document.getElementById('pixabayKey');
   const stStatus = document.getElementById('stStatus');
   const bgIdeas = document.getElementById('bgIdeas');
   const bgMatch = document.getElementById('bgMatch');
-  const PEXELS_KEY_STORE = 'pexelsKey_v1';
+  const PIXABAY_KEY_STORE = 'pixabayKey_v1';
   function store(k, v){ try{ if(v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); }catch(e){} return ''; }
   function stSay(msg, bad){ stStatus.className = 'status-line ' + (bad ? 'error' : 'ready'); stStatus.textContent = msg; }
-  // Keyword groups; `words` = English script words that point to each group.
+  // 9 nature groups x 11 = 99; `words` = script words that point to each group.
   const GROUPS = [
-    { name:'Cozy kamra', words:'home|room|couch|sofa|bed|night|evening|together|work|office|study|busy|routine|phone|relax|tired|weekend',
-      keys:['Minimalist cozy living room blur','Warm aesthetic home office background','Beige aesthetic room background','Clean modern study room bokeh','Cream wall minimalist interior'] },
-    { name:'Kitaabein aur deep talk', words:'talk|conversation|ask|question|listen|honest|truth|deep|word|say|said|answer|learn|read|mind|brain|psychology|understand|argue|argument|fight|silence',
-      keys:['Aesthetic bookshelf background blur','Cozy reading corner warm light','Quiet library soft background','Wooden desk books and coffee aesthetic'] },
-    { name:'Dhoop aur paudhe', words:'grow|growth|morning|new|hope|heal|fresh|start|light|sun|change|better|again|habit|build|small|daily|today',
-      keys:['Sunlight shadows on cream wall','Indoor plants aesthetic room blur','Soft morning window light background','Minimalist white room with green plants'] },
-    { name:'Shaant cafe', words:'date|dating|coffee|cafe|meet|first|flirt|crush|attraction|attracted|chat|message|text|reply|friend|laugh|smile|chemistry',
-      keys:['Cozy coffee shop blur background','Warm aesthetic cafe interior bokeh','Quiet minimalist cafe window seat'] },
-    { name:'Halke rang', words:'love|feel|feeling|heart|trust|safe|calm|quiet|peace|care|miss|alone|hurt|afraid|fear|anxious|need|close|distance',
-      keys:['Warm beige aesthetic gradient','Soft pastel blue calm background','Warm bokeh lights soft blur','Minimalist off white texture background'] }
+    { name:'🌧 Baarish aur badal', words:'rain|sad|cry|hurt|pain|miss|alone|tear|lonely|break',
+      keys:'rain on window,rain on leaves,rain drops water,heavy rain forest,rainy lake,dark storm clouds,white clouds timelapse,cloudy sky,lightning storm,rain puddle ripples,monsoon greenery'.split(',') },
+    { name:'🌊 Samundar', words:'calm|peace|deep|feel|feeling|let|wave|space|distance',
+      keys:'ocean waves,beach sunset waves,aerial ocean,turquoise sea,waves on rocks,sandy beach foam,underwater ocean,coral reef fish,stormy sea,sea horizon,tropical island beach'.split(',') },
+    { name:'💧 Nadi, jharne, jheel', words:'flow|change|talk|conversation|listen|word|honest|truth',
+      keys:'waterfall,forest waterfall,mountain river,river stones stream,calm lake reflection,misty lake,aerial river,water ripples,pond lotus,clear stream water,frozen waterfall'.split(',') },
+    { name:'🌲 Jungle aur ped', words:'grow|growth|mind|brain|think|learn|habit|build|strong',
+      keys:'forest path,aerial forest,sunlight through trees,pine forest,bamboo forest,autumn forest,rainforest,tree branches wind,old big tree,forest fog,palm trees sky'.split(',') },
+    { name:'⛰ Pahad aur ghati', words:'goal|life|journey|hard|respect|confidence|free|alone',
+      keys:'mountain peaks,aerial mountains,snow mountain,green valley,mountains above clouds,hills timelapse,rocky canyon,himalaya landscape,mountain road aerial,cliff sea view,volcano landscape'.split(',') },
+    { name:'🌅 Suryoday, suryast', words:'hope|new|morning|start|heal|better|again|today|light',
+      keys:'sunrise timelapse,golden sunset sky,sunrise over mountains,sunset lake,sunset silhouette trees,orange sky clouds,sun rays clouds,sunrise field,sunset sea,pink evening sky,golden hour grass'.split(',') },
+    { name:'🌸 Phool aur ghaas', words:'love|heart|date|crush|smile|attraction|flirt|chemistry|care',
+      keys:'flowers blooming,cherry blossom,sunflower field,lavender field,rose dew drops,wildflowers wind,butterfly on flower,green grass wind,dew on grass,falling autumn leaves,tulip garden'.split(',') },
+    { name:'🌙 Raat, chaand, taare', words:'night|sleep|dream|secret|overthink|quiet|late',
+      keys:'starry sky timelapse,milky way,full moon clouds,moon night sea,northern lights,night forest fireflies,campfire night,night mountain stars,moonlight water,shooting star sky,twilight sky'.split(',') },
+    { name:'❄ Barf, kohra, registan', words:'cold|silence|ignore|fear|anxious|distant|fight|argue|argument',
+      keys:'snowfall forest,snow falling slow,winter landscape,frozen lake,ice crystals,foggy forest morning,mist over hills,desert dunes,desert wind sand,desert sunset,glacier ice'.split(',') }
   ];
   const SHOW_IDEAS = 6;
-  let turn = 0;
+  let turn = 0, activeCat = -1, randomPick = null;
+  const catRow = document.getElementById('natureCats');
   function rankGroups(text){
     return GROUPS.map(function(g){
       const hits = text.match(new RegExp('\\b(' + g.words + ')(s|d|ed|ing)?\\b', 'gi'));
@@ -2714,10 +2724,10 @@ window.NativeFiles = (function(){
     }).sort(function(a, b){ return b.score - a.score; });
   }
   function pickIdeas(ranked){
-    // Script matches: 3 from the best group, 2 from the second, 1 from the third. No match: mix of all.
+    // Auto: 3 from the best match, 2 from the second, 1 from the third. No match: 6 different groups.
     const hit = ranked.filter(function(r){ return r.score > 0; });
     const order = hit.concat(ranked.filter(function(r){ return !r.score; }));
-    const quota = hit.length ? [3,2,1] : [2,1,1,1,1];
+    const quota = hit.length ? [3,2,1] : [1,1,1,1,1,1];
     const out = [];
     quota.forEach(function(n, i){
       const keys = order[i].g.keys;
@@ -2728,9 +2738,16 @@ window.NativeFiles = (function(){
   let lastShown = '';
   function showIdeas(){
     const ranked = rankGroups(document.getElementById('paragraphInput').value);
-    const pick = pickIdeas(ranked);
     const names = ranked.filter(function(r){ return r.score > 0; }).slice(0, 3).map(function(r){ return r.g.name; });
-    bgMatch.textContent = names.length ? 'Aapki script se match: ' + names.join(', ') : 'Script caption box mein daalein, keywords uske hisaab se badlenge.';
+    let pick;
+    if(randomPick){ pick = [randomPick]; bgMatch.textContent = 'Random nature option'; }
+    else if(activeCat >= 0){ pick = GROUPS[activeCat].keys; bgMatch.textContent = GROUPS[activeCat].name + ': 11 options'; }
+    else { pick = pickIdeas(ranked); bgMatch.textContent = names.length ? 'Aapki script se match: ' + names.join(', ') : 'Category chunein, ya script daalein to apne aap suggest hoga.'; }
+    catRow.querySelectorAll('button').forEach(function(b){
+      const on = b.dataset.cat !== 'random' && !randomPick && Number(b.dataset.cat) === activeCat;
+      b.setAttribute('aria-pressed', on); b.style.outline = on ? '2px solid currentColor' : '';
+    });
+    document.getElementById('moreIdeasBtn').hidden = activeCat >= 0 && !randomPick;
     if(pick.join('|') === lastShown) return;   // keep search results while typing
     lastShown = pick.join('|');
     bgIdeas.innerHTML = '';
@@ -2739,50 +2756,64 @@ window.NativeFiles = (function(){
       const box = document.createElement('div');
       box.className = 'st-part';
       box.innerHTML = '<div class="st-row"><span></span><button type="button" class="mini-btn st-search">🔍 Yahin dekhein</button></div>' +
-        '<div class="st-actions"><a class="mini-btn" target="_blank" rel="noopener">Pexels</a><a class="mini-btn" target="_blank" rel="noopener">Pixabay</a><a class="mini-btn" target="_blank" rel="noopener">Pinterest</a><button type="button" class="mini-btn st-copy">📋 Copy</button></div><div class="st-grid"></div>';
+        '<div class="st-actions"><a class="mini-btn" target="_blank" rel="noopener">Pixabay</a><button type="button" class="mini-btn st-copy">📋 Copy</button></div><div class="st-grid"></div>';
       box.querySelector('span').textContent = keyword;
       const links = box.querySelectorAll('a'), btn = box.querySelector('.st-search'), grid = box.querySelector('.st-grid'), copy = box.querySelector('.st-copy');
-      links[0].href = 'https://www.pexels.com/search/videos/' + q + '/?orientation=portrait';
-      links[1].href = 'https://pixabay.com/videos/search/' + q + '/';
-      links[2].href = 'https://www.pinterest.com/search/pins/?q=' + q + '%20vertical%20video';
+      links[0].href = 'https://pixabay.com/videos/search/' + q + '/';
       copy.addEventListener('click', function(){   // for Canva / CapCut
         const full = keyword + ' vertical';
         (navigator.clipboard ? navigator.clipboard.writeText(full) : Promise.reject())
           .then(function(){ stSay('Copy ho gaya: ' + full); })
           .catch(function(){ stSay('Copy nahi hua. Keyword haath se likhein: ' + full, true); });
       });
-      btn.hidden = !pexelsKey.value.trim();
+      btn.hidden = !pixabayKey.value.trim();
       btn.addEventListener('click', function(){ searchStock(keyword, grid, btn); });
       bgIdeas.appendChild(box);
     });
   }
+  function addCat(label, id, run){
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'mini-btn'; b.textContent = label; b.dataset.cat = id;
+    b.addEventListener('click', function(){ run(); showIdeas(); });
+    catRow.appendChild(b);
+  }
+  addCat('✨ Auto', -1, function(){ activeCat = -1; randomPick = null; });
+  addCat('🎲 Random', 'random', function(){
+    const all = [].concat.apply([], GROUPS.map(function(g){ return g.keys; }));
+    let next; do { next = all[Math.floor(Math.random() * all.length)]; } while(next === randomPick);
+    randomPick = next; activeCat = -1;
+  });
+  GROUPS.forEach(function(g, i){ addCat(g.name, i, function(){ activeCat = i; randomPick = null; }); });
   let ideaTimer = null;
   document.getElementById('paragraphInput').addEventListener('input', function(){
     clearTimeout(ideaTimer);
     ideaTimer = setTimeout(function(){ turn = 0; showIdeas(); }, 600);
   });
-  document.getElementById('moreIdeasBtn').addEventListener('click', function(){ turn++; showIdeas(); });
-  pexelsKey.value = store(PEXELS_KEY_STORE);
-  pexelsKey.addEventListener('input', function(){
-    store(PEXELS_KEY_STORE, pexelsKey.value.trim());
-    bgIdeas.querySelectorAll('.st-search').forEach(function(b){ b.hidden = !pexelsKey.value.trim(); });
+  document.getElementById('moreIdeasBtn').addEventListener('click', function(){ turn++; if(randomPick){ catRow.querySelector('[data-cat="random"]').click(); } else showIdeas(); });
+  pixabayKey.value = store(PIXABAY_KEY_STORE);
+  pixabayKey.addEventListener('input', function(){
+    store(PIXABAY_KEY_STORE, pixabayKey.value.trim());
+    bgIdeas.querySelectorAll('.st-search').forEach(function(b){ b.hidden = !pixabayKey.value.trim(); });
   });
   showIdeas();
   function bestFile(v){
-    const mp4 = (v.video_files || []).filter(function(f){ return f.file_type === 'video/mp4' && f.width && f.height; })
-      .sort(function(a, b){ return a.width - b.width; });
-    return mp4.find(function(f){ return f.width >= 1080; }) || mp4[mp4.length - 1];
+    const all = Object.values(v.videos || {}).filter(function(f){ return f.url && f.width && f.height; })
+      .sort(function(a, b){ return Math.min(a.width, a.height) - Math.min(b.width, b.height); });
+    const f = all.find(function(x){ return Math.min(x.width, x.height) >= 1080; }) || all[all.length - 1];
+    return f && { link: f.url, width: f.width, height: f.height, thumb: f.thumbnail };
   }
   async function searchStock(q, grid, btn){
-    const key = pexelsKey.value.trim();
-    if(!key){ stSay('Pehle Pexels API key daalein.', true); pexelsKey.focus(); return; }
+    const key = pixabayKey.value.trim();
+    if(!key){ stSay('Pehle Pixabay API key daalein.', true); pixabayKey.focus(); return; }
     if(!q) return;
     btn.disabled = true; stSay('Search ho raha hai...');
     try{
-      const res = await fetch('https://api.pexels.com/v1/videos/search?orientation=portrait&per_page=10&page=' + (1 + Math.floor(Math.random()*3)) + '&query=' + encodeURIComponent(q), { headers: { Authorization: key } });
-      if(!res.ok) throw new Error(res.status === 401 || res.status === 403 ? 'API key galat hai.' : res.status === 429 ? 'Search limit khatam, thodi der baad try karein.' : 'Error ' + res.status);
-      const videos = ((await res.json()).videos || []).filter(bestFile);
+      const res = await fetch('https://pixabay.com/api/videos/?key=' + encodeURIComponent(key) + '&safesearch=true&per_page=30&q=' + encodeURIComponent(q));
+      if(!res.ok) throw new Error(res.status === 400 || res.status === 401 || res.status === 403 ? 'API key galat hai.' : res.status === 429 ? 'Search limit khatam, thodi der baad try karein.' : 'Error ' + res.status);
+      const videos = ((await res.json()).hits || []).filter(bestFile);
       shuffle(videos);
+      videos.sort(function(a, b){ const p = function(v){ const f = bestFile(v); return f.height > f.width ? 1 : 0; }; return p(b) - p(a); });   // vertical first
+      videos.splice(10);
       grid.innerHTML = '';
       videos.forEach(function(v){ grid.appendChild(stockItem(v)); });
       stSay(videos.length ? 'Thumbnail tap = preview.' : 'Kuch nahi mila, dusra keyword try karein.', !videos.length);
@@ -2791,11 +2822,11 @@ window.NativeFiles = (function(){
     }finally{ btn.disabled = false; }
   }
   function stockItem(v){
-    const file = bestFile(v), name = 'pexels-' + v.id + '.mp4';
+    const file = bestFile(v), name = 'pixabay-' + v.id + '.mp4';
     const item = document.createElement('div');
     item.className = 'st-item';
     const thumb = document.createElement('img');
-    thumb.className = 'st-thumb'; thumb.src = v.image; thumb.alt = 'Stock video preview'; thumb.loading = 'lazy';
+    thumb.className = 'st-thumb'; thumb.src = file.thumb; thumb.alt = 'Stock video preview'; thumb.loading = 'lazy';
     thumb.addEventListener('click', function(){
       const pv = document.createElement('video');
       pv.className = 'st-thumb'; pv.src = file.link; pv.muted = true; pv.loop = true; pv.autoplay = true; pv.playsInline = true; pv.controls = true;
@@ -2803,8 +2834,8 @@ window.NativeFiles = (function(){
     });
     const info = document.createElement('div');
     const credit = document.createElement('a');
-    credit.href = v.url; credit.target = '_blank'; credit.rel = 'noopener';
-    credit.textContent = (v.user && v.user.name) || 'Pexels';
+    credit.href = v.pageURL; credit.target = '_blank'; credit.rel = 'noopener';
+    credit.textContent = v.user || 'Pixabay';
     info.append(v.duration + 's · ', credit);
     const row = document.createElement('div');
     row.className = 'btn-row';
@@ -2824,7 +2855,7 @@ window.NativeFiles = (function(){
         if(isRecording){ stSay('Export ke dauraan clip nahi badal sakte.', true); return; }
         b.disabled = true; stSay('Download ho raha hai...');
         try{ await run(await getBlob()); }
-        catch(e){ stSay('Download nahi ho paya. Naam par tap karke Pexels se save karein, phir upar upload karein.', true); }
+        catch(e){ stSay('Download nahi ho paya. Naam par tap karke Pixabay se save karein, phir upar upload karein.', true); }
         b.disabled = false;
       });
       return b;
