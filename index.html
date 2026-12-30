@@ -866,14 +866,15 @@ function removeClip(url){
   });
 
   // ---------- Image slots: one image per ~5s of narration (script ke hisaab se) ----------
-  var SLOT_SECONDS = 5, DEFAULT_SLOTS = 8;
+  var SLOT_SECONDS = 5;
   var slotImgs = [], slotSig = '', previewStartAt = 0;
   function hasVoice(){ return !!narrationAudio.src && narrationDuration > 0; }
-  function slotCount(){ return hasVoice() ? Math.max(1, Math.round(effectiveMaxSeconds / SLOT_SECONDS)) : DEFAULT_SLOTS; }
+  function slotCount(){ return hasVoice() && !transcribing ? Math.max(1, Math.round(effectiveMaxSeconds / SLOT_SECONDS)) : 0; }
   window.CoverFallback = function(){ return slotImgs[0] || null; };
-  function imagesReady(){ var SLOTS = slotCount(); for(var i=0;i<SLOTS;i++) if(!slotImgs[i]) return false; return true; }
+  function imagesReady(){ var SLOTS = slotCount(); if(!SLOTS) return false; for(var i=0;i<SLOTS;i++) if(!slotImgs[i]) return false; return true; }
   function slotPlan(){
     var SLOTS = slotCount();
+    if(!SLOTS) return [];
     var D = hasVoice() ? effectiveMaxSeconds : SLOTS * 3;
     var words = getWords(), times = null, ends = [];
     try{ times = getLayout().plan.times; }catch(e){}
@@ -906,7 +907,7 @@ function removeClip(url){
       li.style.cssText = 'display:block';
       li.innerHTML = '<div><strong></strong> <span class="ln"></span></div><div class="q" style="color:var(--highlight);margin:3px 0"></div>' +
         '<div class="btn-row" style="flex-wrap:wrap">' +
-        [['Pinterest','https://www.pinterest.com/search/pins/?q='+e],
+        [['Kaboompics','https://kaboompics.com/gallery?search='+e],
          ['Pexels','https://www.pexels.com/search/'+e+'/?orientation=portrait'],
          ['Pixabay','https://pixabay.com/images/search/'+e+'/?orientation=vertical'],
          ['Unsplash','https://unsplash.com/s/photos/'+encodeURIComponent(q.replace(/\s+/g,'-'))+'?orientation=portrait']]
@@ -920,7 +921,8 @@ function removeClip(url){
       list.appendChild(li);
     });
     var n = slotImgs.filter(Boolean).length, d = narrationDuration, SLOTS = slotCount();
-    document.getElementById('slotStatus').textContent = n + '/' + SLOTS + ' images lagi hain (har ~' + SLOT_SECONDS + 's ke liye ek)' +
+    document.getElementById('imgMany').disabled = !SLOTS;
+    document.getElementById('slotStatus').textContent = !SLOTS ? 'Voiceover transcribe hone ke baad image slots yahan banenge.' : n + '/' + SLOTS + ' images lagi hain (har ~' + SLOT_SECONDS + 's ke liye ek)' +
       (d && (d < 60 || d > 90) ? ' · Audio ' + Math.round(d) + 's ka hai (target 60–90s)' : '');
   }
   function setImage(i, file){
@@ -945,6 +947,7 @@ function removeClip(url){
   }
   function drawSlide(){
     var SLOTS = slotCount();
+    if(!SLOTS) return;
     var t = (previewing || isRecording) ? (hasVoice() ? narrationAudio.currentTime : totalElapsed()) : 0, plan = slotPlan(), i = 0;
     function pic(n){ for(var d=0; d<SLOTS; d++){ var x = slotImgs[n-d] || slotImgs[n+d]; if(x) return x; } }
     if(narrationAudio.ended) t = effectiveDuration;
@@ -2035,7 +2038,7 @@ function updateTick(){
     renderSlots();
     const need = [], n = slotImgs.filter(Boolean).length, SLOTS = slotCount();
     if(!hasVoice()) need.push('voiceover (step 02)');
-    if(n < SLOTS) need.push('images ' + n + '/' + SLOTS);
+    if(SLOTS && n < SLOTS) need.push('images ' + n + '/' + SLOTS);
     if(!getWords().length) need.push('caption text');
     btnExport.disabled = need.length > 0 || transcribing;
     statusLine.textContent = transcribing ? 'Audio transcribe ho raha hai, thoda ruko...'
