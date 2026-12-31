@@ -907,7 +907,8 @@ function removeClip(url){
       li.style.cssText = 'display:block';
       li.innerHTML = '<div><strong></strong> <span class="ln"></span></div><div class="q" style="color:var(--highlight);margin:3px 0"></div>' +
         '<div class="btn-row" style="flex-wrap:wrap">' +
-        [['Kaboompics','https://kaboompics.com/gallery?search='+e],
+        [['Google','https://www.google.com/search?tbm=isch&tbs=il:cl&q='+e],
+         ['Yandex','https://yandex.com/images/search?text='+e+'&iorient=vertical'],
          ['Pexels','https://www.pexels.com/search/'+e+'/?orientation=portrait'],
          ['Pixabay','https://pixabay.com/images/search/'+e+'/?orientation=vertical'],
          ['Unsplash','https://unsplash.com/s/photos/'+encodeURIComponent(q.replace(/\s+/g,'-'))+'?orientation=portrait']]
